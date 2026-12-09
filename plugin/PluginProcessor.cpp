@@ -1,0 +1,341 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+using mmfx::Modulator;
+
+namespace {
+using APF = juce::AudioParameterFloat;
+using APC = juce::AudioParameterChoice;
+using APB = juce::AudioParameterBool;
+using Range = juce::NormalisableRange<float>;
+
+juce::AudioParameterFloatAttributes attr(std::function<juce::String(float)> fn) {
+  return juce::AudioParameterFloatAttributes().withStringFromValueFunction([fn](float v, int) { return fn(v); });
+}
+juce::String percent(float v) { return juce::String(juce::roundToInt(v * 100.0f)) + "%"; }
+juce::String db(float v) { return juce::String(v, 1) + " dB"; }
+}  // namespace
+
+juce::AudioProcessorValueTreeState::ParameterLayout RmodProcessor::createLayout() {
+  std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
+  juce::StringArray types, waves, models, notes, outs, chans, ccs;
+  for (int i = 0; i < Modulator::TYPE_COUNT; ++i) types.add(Modulator::typeName(i));
+  for (int i = 0; i < Modulator::WAVE_COUNT; ++i) waves.add(Modulator::waveName(i));
+  for (int i = 0; i < Modulator::kModels; ++i) models.add(Modulator::modelName(i));
+  for (int i = 0; i < Modulator::kNotes; ++i) notes.add(Modulator::noteName(i));
+  for (int i = 0; i < rmod::OUT_KIND_COUNT; ++i) outs.add(rmod::outKindName(i));
+  for (int i = 1; i <= 16; ++i) chans.add(juce::String(i));
+  for (int i = 0; i <= rmod::kMaxCC; ++i) ccs.add("CC " + juce::String(i));
+
+  for (int m = 0; m < kMods; ++m) {
+    const juce::String pre = "mod" + juce::String(m + 1) + "_", nm = "Mod " + juce::String(m + 1) + " ";
+    auto id = [&](const char* s) { return juce::ParameterID { pre + s, 1 }; };
+    auto nmf = [&](const char* s) { return nm + s; };
+    // The modulator (same parameters and ranges as in Recursive).
+    p.push_back(std::make_unique<APC>(id("type"), nmf("Type"), types, 0));
+    p.push_back(std::make_unique<APC>(id("sync"), nmf("Sync"), juce::StringArray { "Free", "Sync" }, 1));
+    {
+      Range r(0.01f, 40.0f, 0.001f);
+      r.setSkewForCentre(1.0f);
+      p.push_back(std::make_unique<APF>(id("rate"), nmf("Rate"), r, 1.0f,
+          attr([](float v) { return v < 1.0f ? juce::String(v, 2) + " Hz" : juce::String(v, 1) + " Hz"; })));
+    }
+    p.push_back(std::make_unique<APC>(id("note"), nmf("Note"), notes, 6));
+    p.push_back(std::make_unique<APC>(id("wave"), nmf("Waveform"), waves, 0));
+    p.push_back(std::make_unique<APF>(id("shape"), nmf("Shape"), Range(0.0f, 1.0f, 0.0001f), 0.5f, attr(percent)));
+    p.push_back(std::make_unique<APF>(id("phase"), nmf("Phase"), Range(0.0f, 1.0f, 0.0001f), 0.0f,
+        attr([](float v) { return juce::String(juce::roundToInt(v * 360.0f)) + juce::String(juce::CharPointer_UTF8("\xc2\xb0")); })));
+    p.push_back(std::make_unique<APB>(id("rndph"), nmf("Random Phase"), false));
+    {
+      Range a(0.1f, 1000.0f, 0.01f); a.setSkewForCentre(30.0f);
+      p.push_back(std::make_unique<APF>(id("atk"), nmf("Attack"), a, 10.0f,
+          attr([](float v) { return v < 10.0f ? juce::String(v, 1) + " ms" : juce::String(juce::roundToInt(v)) + " ms"; })));
+      Range rl(1.0f, 5000.0f, 0.1f); rl.setSkewForCentre(300.0f);
+      p.push_back(std::make_unique<APF>(id("rel"), nmf("Release"), rl, 200.0f,
+          attr([](float v) { return juce::String(juce::roundToInt(v)) + " ms"; })));
+    }
+    p.push_back(std::make_unique<APF>(id("thresh"), nmf("Threshold"), Range(-60.0f, 0.0f, 0.01f), -50.0f, attr(db)));
+    p.push_back(std::make_unique<APF>(id("gain"), nmf("Gain"), Range(-24.0f, 24.0f, 0.01f), 0.0f, attr(db)));
+    p.push_back(std::make_unique<APC>(id("model"), nmf("Model"), models, 0));
+    p.push_back(std::make_unique<APF>(id("speed"), nmf("Speed"), Range(0.0f, 1.0f, 0.0001f), 0.5f, attr(percent)));
+    p.push_back(std::make_unique<APF>(id("curve"), nmf("Curve"), Range(-1.0f, 1.0f, 0.0001f), 0.0f, attr(percent)));
+    p.push_back(std::make_unique<APF>(id("skew"), nmf("Skew"), Range(-1.0f, 1.0f, 0.0001f), 0.0f, attr(percent)));
+    p.push_back(std::make_unique<APC>(id("oneshot"), nmf("Mode"), juce::StringArray { "Loop", "One-Shot" }, 0));
+    p.push_back(std::make_unique<APB>(id("snap"), nmf("Snap to Grid"), true));
+    p.push_back(std::make_unique<APC>(id("grid"), nmf("Grid"), juce::StringArray { "2", "4", "8", "16", "32" }, 2));
+    p.push_back(std::make_unique<APF>(id("steps"), nmf("Steps"), Range(1.0f, 32.0f, 1.0f), 16.0f,
+        attr([](float v) { return juce::String(juce::roundToInt(v)); })));
+    p.push_back(std::make_unique<APC>(id("slope"), nmf("Slope"),
+        juce::StringArray { "No Slope", "Rising Edges", "Falling Edges", "All Edges" }, 0));
+    p.push_back(std::make_unique<APF>(id("slamt"), nmf("Slope Amount"), Range(0.0f, 1.0f, 0.0001f), 0.3f, attr(percent)));
+    p.push_back(std::make_unique<APF>(id("macro"), nmf("Macro"), Range(0.0f, 1.0f, 0.0001f), 0.0f, attr(percent)));
+    // Its MIDI output. Defaults: CC 20..27 (unused by most synths) on channel 1.
+    p.push_back(std::make_unique<APC>(id("out"), nmf("Send As"), outs, rmod::OUT_CC));
+    p.push_back(std::make_unique<APC>(id("ch"), nmf("Channel"), chans, 0));
+    p.push_back(std::make_unique<APC>(id("cc"), nmf("CC Number"), ccs, 20 + m));
+    p.push_back(std::make_unique<APF>(id("min"), nmf("Min"), Range(0.0f, 1.0f, 0.0001f), 0.0f, attr(percent)));
+    p.push_back(std::make_unique<APF>(id("max"), nmf("Max"), Range(0.0f, 1.0f, 0.0001f), 1.0f, attr(percent)));
+  }
+  p.push_back(std::make_unique<APB>(juce::ParameterID { "thru", 1 }, "MIDI Thru", false));
+  p.push_back(std::make_unique<APC>(juce::ParameterID { "stopped", 1 }, "When Stopped",
+                                    juce::StringArray { "Keep Running", "Hold" }, 0));
+  return { p.begin(), p.end() };
+}
+
+RmodProcessor::RmodProcessor()
+    : AudioProcessor(BusesProperties()
+                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)
+                         .withInput("Input", juce::AudioChannelSet::stereo(), false)
+                         .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)),
+      apvts(*this, nullptr, "RecursiveMod", createLayout()) {
+  for (int m = 0; m < kMods; ++m) {
+    auto r = [&](const char* w) { return apvts.getRawParameterValue(params::modId(m, w)); };
+    raw_[size_t(m)] = { r("type"), r("sync"), r("rate"), r("note"), r("wave"), r("shape"), r("phase"), r("rndph"),
+                        r("atk"), r("rel"), r("thresh"), r("gain"), r("model"), r("speed"), r("curve"), r("skew"),
+                        r("oneshot"), r("steps"), r("slope"), r("slamt"), r("macro"), r("out"), r("ch"), r("cc"),
+                        r("min"), r("max") };
+    modBox_[size_t(m)] = std::make_unique<mmfx::LatestBox<mmfx::ModData>>();
+    lastSent[size_t(m)].store(-1);
+  }
+  thruRaw_ = apvts.getRawParameterValue("thru");
+  stoppedRaw_ = apvts.getRawParameterValue("stopped");
+  modStateLoaded();
+}
+
+bool RmodProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+  const auto out = layouts.getMainOutputChannelSet();
+  if (out != juce::AudioChannelSet::stereo() && out != juce::AudioChannelSet::mono()) return false;
+  for (const auto& in : layouts.inputBuses)
+    if (!in.isDisabled() && in != juce::AudioChannelSet::stereo() && in != juce::AudioChannelSet::mono()) return false;
+  return true;
+}
+
+void RmodProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+  sr_ = sampleRate > 0.0 ? sampleRate : 48000.0;
+  for (auto& m : mods_) m.prepare(sr_);
+  for (auto& o : mappers_) o.reset();
+  const size_t n = size_t(std::max(samplesPerBlock, 8192));
+  scL_.assign(n, 0.0f);
+  scR_.assign(n, 0.0f);
+  out_.ensureSize(32768);
+}
+
+float RmodProcessor::unipolar(int m) const {
+  const auto& mod = mods_[size_t(m)];
+  float v = mod.value();
+  if (Modulator::bipolar(mod.params.type)) v = 0.5f + 0.5f * v;
+  return juce::jlimit(0.0f, 1.0f, v);
+}
+
+rmod::OutSettings RmodProcessor::outSettings(int m) const {
+  const auto& R = raw_[size_t(m)];
+  rmod::OutSettings s;
+  s.kind = juce::roundToInt(R.out->load());
+  s.channel = juce::roundToInt(R.ch->load()) + 1;
+  s.number = juce::roundToInt(R.cc->load());
+  s.lo = R.min->load();
+  s.hi = R.max->load();
+  return s;
+}
+
+juce::String RmodProcessor::outLabel(const rmod::OutSettings& s, bool shortForm) {
+  const juce::String dot(juce::CharPointer_UTF8(" \xc2\xb7 "));
+  const juce::String ch = shortForm ? dot + juce::String(s.channel) : "  on ch " + juce::String(s.channel);
+  juce::String what;
+  switch (s.kind) {
+    case rmod::OUT_CC14: what = "CC " + juce::String(rmod::ccNumber(s)) + "+" + juce::String(rmod::ccNumber(s) + 32); break;
+    case rmod::OUT_PITCHBEND: what = shortForm ? "Bend" : "Pitch Bend"; break;
+    case rmod::OUT_PRESSURE: what = shortForm ? "Press." : "Pressure"; break;
+    default: what = "CC " + juce::String(rmod::ccNumber(s)); break;
+  }
+  return what + ch;
+}
+
+void RmodProcessor::setLearn(int slot) {
+  learn_.store(slot >= 0 && slot < kMods ? slot : -1);
+  for (auto& r : resend_) r.store(true);  // everyone resends their value when learn changes
+}
+
+void RmodProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+  juce::ScopedNoDenormals noDenormals;
+  const int n = buffer.getNumSamples();
+
+  // 1. Side-chain (else main input) audio for the envelope followers, copied before the output is cleared.
+  bool haveAudio = false;
+  if (n <= int(scL_.size())) {
+    for (int bus : { 1, 0 }) {
+      if (bus >= getBusCount(true)) continue;
+      auto* b = getBus(true, bus);
+      if (b == nullptr || !b->isEnabled() || b->getNumberOfChannels() == 0) continue;
+      auto in = getBusBuffer(buffer, true, bus);
+      if (in.getNumChannels() == 0) continue;
+      std::copy(in.getReadPointer(0), in.getReadPointer(0) + n, scL_.begin());
+      const float* r = in.getReadPointer(std::min(1, in.getNumChannels() - 1));
+      std::copy(r, r + n, scR_.begin());
+      haveAudio = true;
+      break;
+    }
+  }
+  buffer.clear();  // no audio comes out
+
+  // 2. Transport.
+  bool hasTransport = false, playing = false;
+  double bpm = 120.0, ppq = 0.0;
+  if (auto* ph = getPlayHead())
+    if (auto pos = ph->getPosition()) {
+      hasTransport = true;
+      playing = pos->getIsPlaying();
+      if (auto b = pos->getBpm()) bpm = std::max(1.0, *b);
+      if (auto q = pos->getPpqPosition()) ppq = *q;
+    }
+  const bool hold = juce::roundToInt(stoppedRaw_->load()) == 1;
+  const bool paused = hold && hasTransport && !playing;
+
+  // 3. Incoming MIDI: note-ons retrigger; Thru passes everything on.
+  out_.clear();
+  const bool thru = thruRaw_->load() > 0.5f;
+  std::array<int, 128> noteOns {};
+  int nNotes = 0;
+  for (const auto meta : midi) {
+    const auto msg = meta.getMessage();
+    if (msg.isNoteOn() && nNotes < int(noteOns.size())) noteOns[size_t(nNotes++)] = meta.samplePosition;
+    if (thru) out_.addEvent(msg, meta.samplePosition);
+  }
+
+  // 4. Settings, once per block.
+  std::array<rmod::OutSettings, kMods> outs;
+  for (int m = 0; m < kMods; ++m) {
+    auto& mod = mods_[size_t(m)];
+    const auto& R = raw_[size_t(m)];
+    auto F = [](std::atomic<float>* a) { return a->load(); };
+    auto I = [](std::atomic<float>* a) { return juce::roundToInt(a->load()); };
+    auto& p = mod.params;
+    p.type = I(R.type);
+    p.sync = I(R.sync) == 1;
+    p.rateHz = F(R.rate);
+    p.note = I(R.note);
+    p.wave = I(R.wave);
+    p.shape = F(R.shape);
+    p.phase = F(R.phase);
+    p.randomPhase = R.rndph->load() > 0.5f;
+    p.attackMs = F(R.atk);
+    p.releaseMs = F(R.rel);
+    p.thresholdDb = F(R.thresh);
+    p.gainDb = F(R.gain);
+    p.model = I(R.model);
+    p.speed = F(R.speed);
+    p.curve = F(R.curve);
+    p.skew = F(R.skew);
+    p.oneShot = I(R.oneshot) == 1;
+    p.steps = I(R.steps);
+    p.slope = I(R.slope);
+    p.slopeAmount = F(R.slamt);
+    p.macro = F(R.macro);
+    if (modBox_[size_t(m)]->fetch(modScratch_)) mod.setData(modScratch_);
+    outs[size_t(m)] = outSettings(m);
+    if (resend_[size_t(m)].exchange(false)) mappers_[size_t(m)].reset();
+  }
+  const int learn = learn_.load();
+
+  // 5. Run in small steps; each step may send one message per modulator (only when its value changed).
+  rmod::OutEvent ev[2];
+  for (int pos = 0; pos < n; pos += kStep) {
+    const int len = std::min(kStep, n - pos);
+    bool retrigger = false;
+    for (int k = 0; k < nNotes; ++k)
+      if (noteOns[size_t(k)] >= pos && noteOns[size_t(k)] < pos + len) retrigger = true;
+    const mmfx::ModClock clock { ppq + double(pos) / sr_ * bpm / 60.0, bpm, playing };
+    for (int m = 0; m < kMods; ++m) {
+      auto& mod = mods_[size_t(m)];
+      const int type = mod.params.type;
+      if (type == Modulator::ENV) {
+        if (haveAudio) mod.listen(scL_.data() + pos, scR_.data() + pos, len);
+        else {
+          // Nothing plugged in: let the follower fall back to silence.
+          static const float zeros[kStep] = {};
+          mod.listen(zeros, zeros, len);
+        }
+      }
+      if (type == Modulator::OFF) {
+        mod.tick(len, clock, false);
+        mappers_[size_t(m)].reset();  // sends its value straight away when switched on again
+        continue;
+      }
+      const bool still = paused && type != Modulator::ENV && type != Modulator::MACRO;
+      if (!still) mod.tick(len, clock, retrigger);
+      if (learn >= 0 && learn != m) continue;
+      const int count = mappers_[size_t(m)].update(unipolar(m), outs[size_t(m)], ev);
+      for (int e = 0; e < count; ++e) out_.addEvent(ev[e].data, ev[e].size, pos);
+      if (count > 0) lastSent[size_t(m)].store(mappers_[size_t(m)].lastValue(), std::memory_order_relaxed);
+    }
+  }
+  midi.swapWith(out_);
+}
+
+// ---- Drawn curves / steps -------------------------------------------------------
+
+void RmodProcessor::setModData(int i, const mmfx::ModData& d) {
+  if (i < 0 || i >= kMods) return;
+  modData_[size_t(i)] = d;
+  modBox_[size_t(i)]->publish(d);
+  writeModDataToState(i);
+}
+
+void RmodProcessor::commitModData(int i, const mmfx::ModData&, const juce::String&) {
+  // The edit is already applied and stored (setModData); kept for the editors copied from Recursive.
+  writeModDataToState(i);
+}
+
+void RmodProcessor::writeModDataToState(int i) {
+  auto tree = apvts.state.getOrCreateChildWithName("MODDATA", nullptr);
+  const auto& d = modData_[size_t(i)];
+  juce::StringArray nodes, steps;
+  for (int k = 0; k < d.nodeCount; ++k)
+    nodes.add(juce::String(d.nodes[k].x, 4) + " " + juce::String(d.nodes[k].y, 4) + " " + juce::String(d.nodes[k].curve, 3));
+  for (int k = 0; k < mmfx::ModData::kMaxSteps; ++k) steps.add(juce::String(d.steps[k], 4));
+  tree.setProperty("shape" + juce::String(i + 1), nodes.joinIntoString(";"), nullptr);
+  tree.setProperty("steps" + juce::String(i + 1), steps.joinIntoString(","), nullptr);
+}
+
+void RmodProcessor::modStateLoaded() {
+  const auto tree = apvts.state.getChildWithName("MODDATA");
+  for (int i = 0; i < kMods; ++i) {
+    mmfx::ModData d;
+    if (tree.isValid()) {
+      const auto nodes = juce::StringArray::fromTokens(tree.getProperty("shape" + juce::String(i + 1)).toString(), ";", "");
+      if (nodes.size() >= 2) {
+        d.nodeCount = 0;
+        for (const auto& nd : nodes) {
+          const auto v = juce::StringArray::fromTokens(nd, " ", "");
+          if (v.size() < 3 || d.nodeCount >= mmfx::ModData::kMaxNodes) continue;
+          d.nodes[d.nodeCount++] = { v[0].getFloatValue(), v[1].getFloatValue(), v[2].getFloatValue() };
+        }
+        d.sortNodes();
+      }
+      const auto steps = juce::StringArray::fromTokens(tree.getProperty("steps" + juce::String(i + 1)).toString(), ",", "");
+      for (int k = 0; k < std::min(steps.size(), mmfx::ModData::kMaxSteps); ++k)
+        d.steps[k] = juce::jlimit(0.0f, 1.0f, steps[k].getFloatValue());
+    }
+    modData_[size_t(i)] = d;
+    modBox_[size_t(i)]->publish(d);
+  }
+}
+
+// ---- State -------------------------------------------------------------------------
+
+void RmodProcessor::getStateInformation(juce::MemoryBlock& dest) {
+  if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, dest);
+}
+
+void RmodProcessor::setStateInformation(const void* data, int size) {
+  if (auto xml = getXmlFromBinary(data, size))
+    if (xml->hasTagName(apvts.state.getType())) {
+      apvts.replaceState(juce::ValueTree::fromXml(*xml));
+      modStateLoaded();
+      setLearn(-1);
+    }
+}
+
+juce::AudioProcessorEditor* RmodProcessor::createEditor() { return new RmodEditor(*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new RmodProcessor(); }

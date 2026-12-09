@@ -1,0 +1,61 @@
+# Recursive Mod: notes for Claude Code (read at the start of every session)
+
+## About the owner
+- Music producer and sound designer with **no programming background**. Uses Windows, GitHub Desktop and
+  Cubase Pro 11. Plans to join the Apple Developer Program and release the apps there too.
+- Wants Claude to make all technical decisions and just get on with it. Plain language, no jargon;
+  numbered click-by-click steps when the owner has to do something.
+- Build and test before saying something works. Say honestly what couldn't be tested (e.g. inside Cubase).
+
+## What this is
+**Recursive Mod** (started 9 Dec 2026): the modulation part of **Recursive** (`../strata fx/StrataFX`) as its
+own plugin. 8 modulators (Recursive has 4): Off / LFO / Envelope Follower / Random / AD / Shape / Step Mod /
+Macro. Each one sends its value out as **MIDI**: CC (0-119), 14-bit CC (CC 0-31 + 32), Pitch Bend or
+Channel Pressure, on a chosen channel, scaled between Min and Max. No audio comes out.
+- Why MIDI CC: the owner's Cubase 11 has no built-in modulators. The end goal is mainly AUv3 for hosts like
+  AUM on iPad, where MIDI CC is how modulation tools work. A "host plugin that loads other plugins" was
+  discussed and set aside.
+- Formats: **VST3 only for now** (no Standalone, the owner doesn't want one). Later: AU, then AUv3.
+  `AU_MAIN_TYPE kAudioUnitType_MIDIProcessor` is already set for when AU is switched on.
+- Built as an **instrument with MIDI output** (IS_SYNTH, NEEDS_MIDI_OUTPUT): that's how Cubase lets other
+  MIDI tracks take its MIDI as input. Buses: stereo output (always silent), main input (off by default) and a
+  **Sidechain** input that feeds the envelope followers (falls back to the main input).
+- Plugin code `Rmod`, manufacturer `Srcy`, company "Recursive", bundle id `com.sourcery-audio.recursivemod`.
+  Never change these (DAW sessions would lose the plugin).
+
+## How it works
+- `core/` (JUCE-free, reusable for AUv3):
+  - `mod/modulators.*`: **copied from Recursive** (only the `module.h` include removed). Fix bugs in both.
+  - `out/midi_out.h`: `OutputMapper` turns 0..1 into MIDI bytes and sends only when the value changes.
+- `plugin/PluginProcessor.*`: runs every modulator every 64 samples (`kStep`), so at most one message per
+  modulator per 64 samples. MIDI note-ons retrigger (same rules as Recursive). **Learn** (`setLearn`): only
+  that slot sends, and everyone resends their value when it changes. Globals: `thru` (MIDI Thru), `stopped`
+  (Keep Running / Hold; Env Follower and Macro always run).
+- Parameter IDs (never rename): `mod1_..mod8_` + Recursive's names (`type, sync, rate, note, wave, shape, phase,
+  rndph, atk, rel, thresh, gain, model, speed, curve, skew, oneshot, snap, grid, steps, slope, slamt, macro`)
+  plus output `out, ch, cc, min, max`; globals `thru`, `stopped`. Choice lists may only grow at the end.
+  Recursive's `bip` (Unipolar/Bipolar) was left out: Min/Max does that job here.
+- Drawn shapes / steps: state child `MODDATA` (same format as Recursive). No undo yet.
+- UI (`plugin/ModPanel.*`, `PluginEditor.*`): 8 tabs (type, output, live bar), left = Recursive's slot editor,
+  right = `OutputPanel` (Send as, channel, CC menu with common CC names, Min/Max, live value, LEARN,
+  how-to text). Footer shows the help text of whatever the mouse is over. Laid out at 880x624
+  (`RmodView::kW/kH`) and scaled; fixed aspect ratio, 60-300%. `Theme.h` copied from Recursive.
+  Software renderer forced (Direct2D lost text in Recursive on the owner's PC). Never copy `theme::`
+  colours into file-level constants (start-up order: they can come out empty).
+
+## Building (Windows)
+- Configure (uses the JUCE 8.0.4 copy already on disk, no download):
+  `cmake -B build -A x64 -T ClangCL "-DFETCHCONTENT_SOURCE_DIR_JUCE=C:/Users/Francisco/Desktop/plugZ/strata fx/StrataFX/build/_deps/juce-src"`
+  (cmake.exe is inside Visual Studio: `C:/Program Files/Microsoft Visual Studio/18/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`).
+  Never pin a Visual Studio version.
+- Build: `cmake --build build --config Release --target RecursiveMod_VST3 RecursiveModTest`
+- VST3: `build/plugin/RecursiveMod_artefacts/Release/VST3/Recursive Mod.vst3`
+- **Test:** run `build/tools/RecursiveModTest_artefacts/Release/RecursiveModTest.exe` from a scratch folder:
+  checks the MIDI output (ranges, channels, 14-bit, pitch bend, learn, hold, thru, retrigger, side-chain
+  envelope, save/load) and writes `ui_1..8.png` screenshots. Exit code = number of failures.
+- No git on PATH: the owner commits with GitHub Desktop.
+
+## Open items
+1. v0.1 (9 Dec 2026) awaiting the owner's test in Cubase 11: MIDI routing from the instrument track to a
+   MIDI track, MIDI Learn in their synths, side-chain into the Envelope Follower.
+2. Later: undo/redo, presets, AU (Mac via CI), AUv3 for AUM, maybe a GitHub Actions build like Recursive's.

@@ -61,4 +61,6 @@ Channel Pressure, on a chosen channel, scaled between Min and Max. No audio come
 ## Open items
 1. v0.1 routing confirmed working in Cubase 11 when the input is set to Recursive Mod by name. v0.1.1 (Notes
    Retrigger switch + the two note setups) awaiting the owner's test; MIDI Learn and side-chain still untested.
-2. Later: undo/redo, presets, AU (Mac via CI), AUv3 for AUM, maybe a GitHub Actions build like Recursive's.
+2. `.github/workflows/build.yml` (added 10 Dec 2026): Windows VST3 + runs RecursiveModTest; macOS universal
+   VST3 (unsigned, untested on a Mac). Downloads appear under each run's "Artifacts". First run not yet seen.
+3. Later: undo/redo, presets, AU (switch on in FORMATS + add `RecursiveMod_AU` to the macOS CI job), AUv3 for AUM.

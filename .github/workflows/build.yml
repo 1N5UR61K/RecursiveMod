@@ -1,0 +1,61 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # No Visual Studio version is named on purpose: CMake picks whatever
+          # version the GitHub machine has installed.
+          - name: Windows
+            os: windows-latest
+            configure: cmake -B build -A x64 -T ClangCL
+            targets: RecursiveMod_VST3 RecursiveModTest
+          # Universal (Apple Silicon + Intel) VST3. AU comes later.
+          - name: macOS
+            os: macos-latest
+            configure: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 -DRMOD_BUILD_TEST=OFF
+            targets: RecursiveMod_VST3
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure
+        run: ${{ matrix.configure }}
+
+      - name: Build
+        run: cmake --build build --config Release --target ${{ matrix.targets }} --parallel 4
+
+      # Same checks as on the owner's PC (MIDI output, learn, hold, thru, retrigger,
+      # side-chain, save/load, UI). Exit code = number of failures.
+      - name: Test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force test-run | Out-Null
+          Set-Location test-run
+          & ../build/tools/RecursiveModTest_artefacts/Release/RecursiveModTest.exe
+          if ($LASTEXITCODE -ne 0) { throw "$LASTEXITCODE test(s) failed" }
+
+      - name: Collect plugin
+        shell: bash
+        run: |
+          mkdir -p dist
+          ART=$(find build -type d -name "RecursiveMod_artefacts" | head -1)
+          cp -R "$ART"/Release/VST3/*.vst3 dist/
+          cp README.md dist/
+          ls -la dist
+
+      - name: Upload
+        uses: actions/upload-artifact@v6
+        with:
+          name: RecursiveMod-${{ matrix.name }}
+          path: dist

@@ -77,6 +77,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RmodProcessor::createLayout(
     p.push_back(std::make_unique<APF>(id("max"), nmf("Max"), Range(0.0f, 1.0f, 0.0001f), 1.0f, attr(percent)));
   }
   p.push_back(std::make_unique<APB>(juce::ParameterID { "thru", 1 }, "MIDI Thru", false));
+  p.push_back(std::make_unique<APB>(juce::ParameterID { "retrig", 1 }, "Notes Retrigger", true));
   p.push_back(std::make_unique<APC>(juce::ParameterID { "stopped", 1 }, "When Stopped",
                                     juce::StringArray { "Keep Running", "Hold" }, 0));
   return { p.begin(), p.end() };
@@ -99,6 +100,7 @@ RmodProcessor::RmodProcessor()
   }
   thruRaw_ = apvts.getRawParameterValue("thru");
   stoppedRaw_ = apvts.getRawParameterValue("stopped");
+  retrigRaw_ = apvts.getRawParameterValue("retrig");
   modStateLoaded();
 }
 
@@ -194,11 +196,12 @@ void RmodProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
   // 3. Incoming MIDI: note-ons retrigger; Thru passes everything on.
   out_.clear();
   const bool thru = thruRaw_->load() > 0.5f;
+  const bool notesRetrigger = retrigRaw_->load() > 0.5f;
   std::array<int, 128> noteOns {};
   int nNotes = 0;
   for (const auto meta : midi) {
     const auto msg = meta.getMessage();
-    if (msg.isNoteOn() && nNotes < int(noteOns.size())) noteOns[size_t(nNotes++)] = meta.samplePosition;
+    if (notesRetrigger && msg.isNoteOn() && nNotes < int(noteOns.size())) noteOns[size_t(nNotes++)] = meta.samplePosition;
     if (thru) out_.addEvent(msg, meta.samplePosition);
   }
 

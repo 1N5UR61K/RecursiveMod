@@ -27,6 +27,19 @@ Formats: VST3 (Windows) for now. AU and AUv3 (for hosts like AUM) are planned.
    moves, turn MIDI Learn off in the synth, and click LEARN again in Recursive Mod to stop learning.
 5. Repeat for the other modulators, each with its own CC number.
 
+### Playing notes into the same synth
+Cubase's **"All MIDI Inputs" only means your MIDI keyboards and ports**, never a plugin's MIDI output,
+so Recursive Mod has to be picked by name. Two ways to keep playing notes too:
+
+- **A. Two tracks into one synth (simplest).** Leave the synth's own track as it is (input = All MIDI
+  Inputs, your notes and parts play as usual). The extra MIDI track from step 3 (input = Recursive Mod,
+  output = that synth, Monitor on) adds the modulation. Cubase lets any number of MIDI tracks play the
+  same synth.
+- **B. Play through Recursive Mod.** Give Recursive Mod's own instrument track input = All MIDI Inputs
+  and switch on its Monitor (or record-enable). Switch on **MIDI THRU** in Recursive Mod: your notes now
+  come out of it together with the CCs, so the synth's track only needs input = Recursive Mod.
+  Switch off **NOTES RETRIGGER** if you don't want your notes to restart the modulators.
+
 Tips
 - **Envelope Follower:** it listens to the plugin's side-chain input. In the Recursive Mod window's
   top bar in Cubase, switch on side-chain, then send the audio track you want to follow to it

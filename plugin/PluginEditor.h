@@ -28,9 +28,9 @@ class RmodView : public juce::Component, private juce::Timer {
  private:
   void timerCallback() override;
   RmodProcessor& proc;
-  juce::ToggleButton thru { "MIDI Thru" };
+  juce::ToggleButton thru { "MIDI Thru" }, retrig { "Notes Retrigger" };
   ModChoice stopped;
-  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> aThru;
+  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> aThru, aRetrig;
   juce::Image back;
   juce::String hint;
   juce::Rectangle<int> hintArea;

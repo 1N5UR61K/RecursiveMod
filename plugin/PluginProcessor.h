@@ -74,6 +74,7 @@ class RmodProcessor : public juce::AudioProcessor {
   std::array<ModRaw, kMods> raw_ {};
   std::atomic<float>* thruRaw_ = nullptr;
   std::atomic<float>* stoppedRaw_ = nullptr;
+  std::atomic<float>* retrigRaw_ = nullptr;
 
   std::array<mmfx::Modulator, kMods> mods_;
   std::array<mmfx::ModData, kMods> modData_;  // message thread copy

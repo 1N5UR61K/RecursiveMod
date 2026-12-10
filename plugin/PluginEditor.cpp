@@ -113,6 +113,10 @@ RmodView::RmodView(RmodProcessor& p) : panel(p), proc(p) {
   thru.setTooltip(params::tooltip("thru"));
   aThru = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.apvts, "thru", thru);
   addAndMakeVisible(thru);
+  retrig.setColour(juce::ToggleButton::tickColourId, theme::phosphor);
+  retrig.setTooltip(params::tooltip("retrig"));
+  aRetrig = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.apvts, "retrig", retrig);
+  addAndMakeVisible(retrig);
   if (auto* prm = dynamic_cast<juce::AudioParameterChoice*>(proc.apvts.getParameter("stopped"))) stopped.box.addItemList(prm->choices, 1);
   stopped.att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(proc.apvts, "stopped", stopped.box);
   stopped.label.setText("When the DAW is stopped", juce::dontSendNotification);
@@ -169,6 +173,8 @@ void RmodView::resized() {
     stopped.box.setBounds(st.removeFromTop(24));
     right.removeFromRight(12);
     thru.setBounds(right.removeFromRight(130).withTrimmedTop(14).withHeight(24));
+    right.removeFromRight(8);
+    retrig.setBounds(right.removeFromRight(170).withTrimmedTop(14).withHeight(24));
   }
   hintArea = r.removeFromBottom(40).withTrimmedBottom(8);
   r.removeFromBottom(6);

@@ -29,8 +29,11 @@ Channel Pressure, on a chosen channel, scaled between Min and Max. No audio come
   - `out/midi_out.h`: `OutputMapper` turns 0..1 into MIDI bytes and sends only when the value changes.
 - `plugin/PluginProcessor.*`: runs every modulator every 64 samples (`kStep`), so at most one message per
   modulator per 64 samples. MIDI note-ons retrigger (same rules as Recursive). **Learn** (`setLearn`): only
-  that slot sends, and everyone resends their value when it changes. Globals: `thru` (MIDI Thru), `stopped`
-  (Keep Running / Hold; Env Follower and Macro always run).
+  that slot sends, and everyone resends their value when it changes. Globals: `thru` (MIDI Thru), `retrig`
+  (Notes Retrigger, default on; v0.1.1), `stopped` (Keep Running / Hold; Env Follower and Macro always run).
+- **Cubase gotcha (owner, 10 Dec 2026):** a MIDI track set to "All MIDI Inputs" does NOT receive plugin MIDI
+  outputs (only hardware ports), so Recursive Mod must be chosen by name. To also play notes: a second MIDI
+  track into the same synth, or play through Recursive Mod with MIDI Thru (README "Playing notes...").
 - Parameter IDs (never rename): `mod1_..mod8_` + Recursive's names (`type, sync, rate, note, wave, shape, phase,
   rndph, atk, rel, thresh, gain, model, speed, curve, skew, oneshot, snap, grid, steps, slope, slamt, macro`)
   plus output `out, ch, cc, min, max`; globals `thru`, `stopped`. Choice lists may only grow at the end.
@@ -56,6 +59,6 @@ Channel Pressure, on a chosen channel, scaled between Min and Max. No audio come
 - No git on PATH: the owner commits with GitHub Desktop.
 
 ## Open items
-1. v0.1 (9 Dec 2026) awaiting the owner's test in Cubase 11: MIDI routing from the instrument track to a
-   MIDI track, MIDI Learn in their synths, side-chain into the Envelope Follower.
+1. v0.1 routing confirmed working in Cubase 11 when the input is set to Recursive Mod by name. v0.1.1 (Notes
+   Retrigger switch + the two note setups) awaiting the owner's test; MIDI Learn and side-chain still untested.
 2. Later: undo/redo, presets, AU (Mac via CI), AUv3 for AUM, maybe a GitHub Actions build like Recursive's.

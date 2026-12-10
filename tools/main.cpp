@@ -182,6 +182,18 @@ void processorChecks() {
     midi.addEvent(juce::MidiMessage::noteOn(1, 60, 0.8f), 0);
     p.processBlock(buf, midi);
     check(std::abs(p.unipolar(0) - 0.5f) < 0.03f, "a MIDI note restarts the LFO at its start phase");
+    // Notes Retrigger off: let the LFO run away from the start, then a note must not pull it back.
+    setG(p, "retrig", 0);
+    setP(p, 0, "rate", 2.0f);
+    juce::MidiBuffer none;
+    for (int b = 0; b < 6; ++b) { none.clear(); p.processBlock(buf, none); }  // ~64 ms: about 1/8 of a cycle
+    const float before = p.unipolar(0);
+    midi.clear();
+    midi.addEvent(juce::MidiMessage::noteOn(1, 60, 0.8f), 0);
+    p.processBlock(buf, midi);
+    check(std::abs(p.unipolar(0) - 0.5f) > 0.2f && std::abs(p.unipolar(0) - before) < 0.1f,
+          "Notes Retrigger off: notes leave the LFO running");
+    setG(p, "retrig", 1);
   }
   setP(p, 0, "type", 0);
 

@@ -41,7 +41,8 @@ Channel Pressure, on a chosen channel, scaled between Min and Max. No audio come
 - Drawn shapes / steps: state child `MODDATA` (same format as Recursive). No undo yet.
 - UI (`plugin/ModPanel.*`, `PluginEditor.*`): 8 tabs (type, output, live bar), left = Recursive's slot editor,
   right = `OutputPanel` (Send as, channel, CC menu with common CC names, Min/Max, live value, LEARN,
-  how-to text). Footer shows the help text of whatever the mouse is over. Laid out at 880x624
+  how-to text). Synced timing: the Rate knob's place shows a knob on `note` (choice param, labelled "Rate"),
+  not a menu (owner's request, v0.1.2). Footer shows the help text of whatever the mouse is over. Laid out at 880x624
   (`RmodView::kW/kH`) and scaled; fixed aspect ratio, 60-300%. `Theme.h` copied from Recursive.
   Software renderer forced (Direct2D lost text in Recursive on the owner's PC). Never copy `theme::`
   colours into file-level constants (start-up order: they can come out empty).

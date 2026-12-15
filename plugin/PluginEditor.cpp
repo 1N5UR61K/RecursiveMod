@@ -126,12 +126,21 @@ RmodView::RmodView(RmodProcessor& p) : panel(p), proc(p) {
   stopped.label.setTooltip(params::tooltip("stopped"));
   addAndMakeVisible(stopped.box);
   addAndMakeVisible(stopped.label);
+  undoBtn.onClick = [this] { proc.undo(); updateUndoButtons(); };
+  redoBtn.onClick = [this] { proc.redo(); updateUndoButtons(); };
+  for (auto* b : { &undoBtn, &redoBtn }) {
+    b->setWantsKeyboardFocus(false);
+    addAndMakeVisible(*b);
+  }
+  updateUndoButtons();
+  setWantsKeyboardFocus(true);
   setSize(kW, kH);
   startTimerHz(10);
 }
 
 // The footer shows what the control under the mouse does (Recursive has no tooltip pop-ups either).
 void RmodView::timerCallback() {
+  updateUndoButtons();
   juce::String tip;
   auto* c = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
   if (c != nullptr && (c == this || isParentOf(c)))
@@ -141,6 +150,25 @@ void RmodView::timerCallback() {
         if (tip.isNotEmpty()) break;
       }
   if (tip.isNotEmpty() && tip != hint) { hint = tip; repaint(hintArea); }
+}
+
+void RmodView::updateUndoButtons() {
+  auto& um = proc.undoManager;
+  undoBtn.setEnabled(um.canUndo());
+  redoBtn.setEnabled(um.canRedo());
+  undoBtn.setTooltip(um.canUndo() ? "Undo: " + um.getUndoDescription() + " (Ctrl+Z)" : juce::String("Nothing to undo."));
+  redoBtn.setTooltip(um.canRedo() ? "Redo: " + um.getRedoDescription() + " (Ctrl+Y)" : juce::String("Nothing to redo."));
+}
+
+// Ctrl+Z = undo, Ctrl+Y or Ctrl+Shift+Z = redo (Cmd on a Mac), while the window has focus.
+bool RmodView::keyPressed(const juce::KeyPress& k) {
+  const auto mods = k.getModifiers();
+  if (!mods.isCommandDown()) return false;
+  const int c = k.getKeyCode();
+  const bool z = c == 'Z' || c == 'z', y = c == 'Y' || c == 'y';
+  if (z && !mods.isShiftDown()) { proc.undo(); updateUndoButtons(); return true; }
+  if (y || (z && mods.isShiftDown())) { proc.redo(); updateUndoButtons(); return true; }
+  return false;
 }
 
 void RmodView::paint(juce::Graphics& g) {
@@ -168,13 +196,17 @@ void RmodView::resized() {
   auto head = r.removeFromTop(60);
   {
     auto right = head.withTrimmedTop(10).withHeight(40);
-    auto st = right.removeFromRight(170);
+    auto st = right.removeFromRight(160);
     stopped.label.setBounds(st.removeFromTop(14));
     stopped.box.setBounds(st.removeFromTop(24));
-    right.removeFromRight(12);
-    thru.setBounds(right.removeFromRight(130).withTrimmedTop(14).withHeight(24));
-    right.removeFromRight(8);
-    retrig.setBounds(right.removeFromRight(170).withTrimmedTop(14).withHeight(24));
+    right.removeFromRight(10);
+    thru.setBounds(right.removeFromRight(116).withTrimmedTop(14).withHeight(24));
+    right.removeFromRight(4);
+    retrig.setBounds(right.removeFromRight(150).withTrimmedTop(14).withHeight(24));
+    right.removeFromRight(10);
+    redoBtn.setBounds(right.removeFromRight(54).withTrimmedTop(14).withHeight(24));
+    right.removeFromRight(6);
+    undoBtn.setBounds(right.removeFromRight(54).withTrimmedTop(14).withHeight(24));
   }
   hintArea = r.removeFromBottom(40).withTrimmedBottom(8);
   r.removeFromBottom(6);

@@ -24,9 +24,12 @@ class RmodView : public juce::Component, private juce::Timer {
   explicit RmodView(RmodProcessor& p);
   void paint(juce::Graphics&) override;
   void resized() override;
+  bool keyPressed(const juce::KeyPress&) override;
   ModPanel panel;
+  juce::TextButton undoBtn { "Undo" }, redoBtn { "Redo" };
  private:
   void timerCallback() override;
+  void updateUndoButtons();
   RmodProcessor& proc;
   juce::ToggleButton thru { "MIDI Thru" }, retrig { "Notes Retrigger" };
   ModChoice stopped;

@@ -173,7 +173,10 @@ void processorChecks() {
   check(st.notes > 0, "MIDI Thru on: incoming notes are passed on");
   setG(p, "thru", 0);
 
-  // Retrigger: a free LFO restarts at its Phase on every note (value at phase 0 of a sine = middle).
+  // Retrigger: off by default (free running); when on, a free LFO restarts at its Phase on every note
+  // (value at phase 0 of a sine = middle).
+  check(p.apvts.getRawParameterValue("retrig")->load() < 0.5f, "Notes Retrigger is off by default");
+  setG(p, "retrig", 1);
   setP(p, 1, "type", 0);
   setP(p, 0, "rate", 0.1f);
   {
@@ -193,7 +196,6 @@ void processorChecks() {
     p.processBlock(buf, midi);
     check(std::abs(p.unipolar(0) - 0.5f) > 0.2f && std::abs(p.unipolar(0) - before) < 0.1f,
           "Notes Retrigger off: notes leave the LFO running");
-    setG(p, "retrig", 1);
   }
   setP(p, 0, "type", 0);
 
@@ -225,6 +227,60 @@ void processorChecks() {
   check(qs.number == 74 && qs.channel == 10 && juce::roundToInt(q.apvts.getRawParameterValue("mod6_type")->load()) == mmfx::Modulator::SHAPE,
         "settings survive save / load");
   check(q.getModData(5).nodeCount == d.nodeCount && std::abs(q.getModData(5).steps[3] - 0.123f) < 1e-3f, "drawn curve and steps survive save / load");
+}
+
+// Undo / redo: gestures from the window become steps; drawn data too; loading clears the history.
+void undoChecks() {
+  printf("-- undo / redo --\n");
+  RmodProcessor p;
+  auto* rate = p.apvts.getParameter(params::modId(0, "rate"));
+  auto gesture = [](juce::RangedAudioParameter* prm, float plain) {
+    prm->beginChangeGesture();
+    prm->setValueNotifyingHost(prm->convertTo0to1(plain));
+    prm->endChangeGesture();
+  };
+  auto rateHz = [&] { return p.apvts.getRawParameterValue(params::modId(0, "rate"))->load(); };
+  check(!p.undoManager.canUndo(), "fresh plugin: nothing to undo");
+  gesture(rate, 5.0f);
+  gesture(rate, 9.0f);
+  auto* type = p.apvts.getParameter(params::modId(2, "type"));
+  gesture(type, float(mmfx::Modulator::RANDOM));
+  check(p.undoManager.canUndo(), "a knob gesture can be undone");
+  p.undo();
+  check(juce::roundToInt(p.apvts.getRawParameterValue("mod3_type")->load()) == 0, "undo puts a menu back");
+  p.undo();
+  check(std::abs(rateHz() - 5.0f) < 0.01f, "undo puts the knob back one step (" + juce::String(rateHz()) + " Hz)");
+  p.undo();
+  check(std::abs(rateHz() - 1.0f) < 0.01f, "undo again: back to the default 1 Hz");
+  p.redo();
+  check(std::abs(rateHz() - 5.0f) < 0.01f, "redo moves it forward again");
+  // Plain automation (no gesture) is not recorded.
+  p.redo();
+  p.redo();
+  rate->setValueNotifyingHost(rate->convertTo0to1(20.0f));
+  p.undo();
+  check(juce::roundToInt(p.apvts.getRawParameterValue("mod3_type")->load()) == 0, "automation without a gesture is not an undo step");
+  p.redo();
+  // Drawn steps.
+  const auto before = p.getModData(1);
+  auto d = before;
+  d.steps[0] = 0.9f;
+  p.setModData(1, d);
+  p.commitModData(1, before, "Edit steps");
+  check(p.undoManager.getUndoDescription() == "Edit steps", "a step edit is one undo step");
+  p.undo();
+  check(std::abs(p.getModData(1).steps[0] - before.steps[0]) < 1e-6f, "undo restores the steps");
+  p.redo();
+  check(std::abs(p.getModData(1).steps[0] - 0.9f) < 1e-6f, "redo brings the edit back");
+  // Undoing never adds steps of its own.
+  p.undo();
+  p.redo();
+  check(!p.undoManager.canRedo() && p.undoManager.getUndoDescription() == "Edit steps", "undo / redo don't record themselves");
+  // Loading a project clears the history.
+  juce::MemoryBlock mb;
+  p.getStateInformation(mb);
+  p.setStateInformation(mb.getData(), int(mb.getSize()));
+  check(!p.undoManager.canUndo() && !p.undoManager.canRedo(), "loading a project starts a fresh history");
 }
 
 void uiChecks() {
@@ -283,6 +339,7 @@ int main() {
   juce::ScopedJuceInitialiser_GUI gui;
   coreChecks();
   processorChecks();
+  undoChecks();
   uiChecks();
   printf("\n%s (%d failed)\n", fails == 0 ? "ALL PASSED" : "SOME CHECKS FAILED", fails);
   return fails;

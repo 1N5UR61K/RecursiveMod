@@ -77,7 +77,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RmodProcessor::createLayout(
     p.push_back(std::make_unique<APF>(id("max"), nmf("Max"), Range(0.0f, 1.0f, 0.0001f), 1.0f, attr(percent)));
   }
   p.push_back(std::make_unique<APB>(juce::ParameterID { "thru", 1 }, "MIDI Thru", false));
-  p.push_back(std::make_unique<APB>(juce::ParameterID { "retrig", 1 }, "Notes Retrigger", true));
+  p.push_back(std::make_unique<APB>(juce::ParameterID { "retrig", 1 }, "Notes Retrigger", false));
   p.push_back(std::make_unique<APC>(juce::ParameterID { "stopped", 1 }, "When Stopped",
                                     juce::StringArray { "Keep Running", "Hold" }, 0));
   return { p.begin(), p.end() };
@@ -102,6 +102,7 @@ RmodProcessor::RmodProcessor()
   stoppedRaw_ = apvts.getRawParameterValue("stopped");
   retrigRaw_ = apvts.getRawParameterValue("retrig");
   modStateLoaded();
+  for (auto* prm : getParameters()) prm->addListener(this);
 }
 
 bool RmodProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -284,10 +285,54 @@ void RmodProcessor::setModData(int i, const mmfx::ModData& d) {
   writeModDataToState(i);
 }
 
-void RmodProcessor::commitModData(int i, const mmfx::ModData&, const juce::String&) {
-  // The edit is already applied and stored (setModData); kept for the editors copied from Recursive.
+namespace {
+// One knob / menu / button change, from the value before the gesture to the value after it.
+struct ParamAction : juce::UndoableAction {
+  ParamAction(juce::RangedAudioParameter& p, float from, float to) : prm(p), a(from), b(to) {}
+  bool perform() override { set(b); return true; }
+  bool undo() override { set(a); return true; }
+  void set(float v) { prm.beginChangeGesture(); prm.setValueNotifyingHost(v); prm.endChangeGesture(); }
+  int getSizeInUnits() override { return 1; }
+  juce::RangedAudioParameter& prm;
+  float a, b;
+};
+// One edit of a drawn shape or step sequence.
+struct ModDataAction : juce::UndoableAction {
+  ModDataAction(RmodProcessor& p, int i, const mmfx::ModData& a, const mmfx::ModData& b) : proc(p), idx(i), from(a), to(b) {}
+  bool perform() override { proc.setModData(idx, to); return true; }
+  bool undo() override { proc.setModData(idx, from); return true; }
+  int getSizeInUnits() override { return 2; }
+  RmodProcessor& proc;
+  int idx;
+  mmfx::ModData from, to;
+};
+}  // namespace
+
+// The edit is already applied (setModData / previewModData); this records it as one undo step.
+void RmodProcessor::commitModData(int i, const mmfx::ModData& before, const juce::String& name) {
+  if (i < 0 || i >= kMods) return;
   writeModDataToState(i);
+  if (undoing_) return;
+  undoManager.beginNewTransaction(name);
+  undoManager.perform(new ModDataAction(*this, i, before, modData_[size_t(i)]));
 }
+
+void RmodProcessor::parameterGestureChanged(int index, bool starting) {
+  if (!juce::MessageManager::existsAndIsCurrentThread() || undoing_) return;
+  auto* p = dynamic_cast<juce::RangedAudioParameter*>(getParameters()[index]);
+  if (p == nullptr) return;
+  if (starting) { gestureStart_[index] = p->getValue(); return; }
+  auto it = gestureStart_.find(index);
+  if (it == gestureStart_.end()) return;
+  const float from = it->second, to = p->getValue();
+  gestureStart_.erase(it);
+  if (std::abs(from - to) < 1e-6f) return;
+  undoManager.beginNewTransaction(p->getName(64));
+  undoManager.perform(new ParamAction(*p, from, to));
+}
+
+bool RmodProcessor::undo() { const juce::ScopedValueSetter<bool> s(undoing_, true); return undoManager.undo(); }
+bool RmodProcessor::redo() { const juce::ScopedValueSetter<bool> s(undoing_, true); return undoManager.redo(); }
 
 void RmodProcessor::writeModDataToState(int i) {
   auto tree = apvts.state.getOrCreateChildWithName("MODDATA", nullptr);
@@ -336,6 +381,8 @@ void RmodProcessor::setStateInformation(const void* data, int size) {
       apvts.replaceState(juce::ValueTree::fromXml(*xml));
       modStateLoaded();
       setLearn(-1);
+      gestureStart_.clear();
+      undoManager.clearUndoHistory();  // a loaded project starts with a fresh history
     }
 }
 

@@ -30,7 +30,7 @@ Channel Pressure, on a chosen channel, scaled between Min and Max. No audio come
 - `plugin/PluginProcessor.*`: runs every modulator every 64 samples (`kStep`), so at most one message per
   modulator per 64 samples. MIDI note-ons retrigger (same rules as Recursive). **Learn** (`setLearn`): only
   that slot sends, and everyone resends their value when it changes. Globals: `thru` (MIDI Thru), `retrig`
-  (Notes Retrigger, default on; v0.1.1), `stopped` (Keep Running / Hold; Env Follower and Macro always run).
+  (Notes Retrigger, v0.1.1; default **off** since v0.1.3: owner wants free running by default), `stopped` (Keep Running / Hold; Env Follower and Macro always run).
 - **Cubase gotcha (owner, 10 Dec 2026):** a MIDI track set to "All MIDI Inputs" does NOT receive plugin MIDI
   outputs (only hardware ports), so Recursive Mod must be chosen by name. To also play notes: a second MIDI
   track into the same synth, or play through Recursive Mod with MIDI Thru (README "Playing notes...").
@@ -38,7 +38,11 @@ Channel Pressure, on a chosen channel, scaled between Min and Max. No audio come
   rndph, atk, rel, thresh, gain, model, speed, curve, skew, oneshot, snap, grid, steps, slope, slamt, macro`)
   plus output `out, ch, cc, min, max`; globals `thru`, `stopped`. Choice lists may only grow at the end.
   Recursive's `bip` (Unipolar/Bipolar) was left out: Min/Max does that job here.
-- Drawn shapes / steps: state child `MODDATA` (same format as Recursive). No undo yet.
+- Drawn shapes / steps: state child `MODDATA` (same format as Recursive).
+- **Undo / redo (v0.1.3)**, like Recursive: `RmodProcessor::undoManager`; every UI gesture on a parameter
+  (`parameterGestureChanged`, `ParamAction`) and every `commitModData` (`ModDataAction`) = one step. DAW automation
+  is not recorded; loading a state clears the history. Header Undo / Redo buttons + Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z
+  (`RmodView::keyPressed`, window must have focus). LEARN is not undoable (not a parameter).
 - UI (`plugin/ModPanel.*`, `PluginEditor.*`): 8 tabs (type, output, live bar), left = Recursive's slot editor,
   right = `OutputPanel` (Send as, channel, CC menu with common CC names, Min/Max, live value, LEARN,
   how-to text). Synced timing: the Rate knob's place shows a knob on `note` (choice param, labelled "Rate"),
@@ -64,4 +68,4 @@ Channel Pressure, on a chosen channel, scaled between Min and Max. No audio come
    Retrigger switch + the two note setups) awaiting the owner's test; MIDI Learn and side-chain still untested.
 2. `.github/workflows/build.yml` (added 10 Dec 2026): Windows VST3 + runs RecursiveModTest; macOS universal
    VST3 (unsigned, untested on a Mac). Downloads appear under each run's "Artifacts". First run not yet seen.
-3. Later: undo/redo, presets, AU (switch on in FORMATS + add `RecursiveMod_AU` to the macOS CI job), AUv3 for AUM.
+3. Later: presets, AU (switch on in FORMATS + add `RecursiveMod_AU` to the macOS CI job), AUv3 for AUM.

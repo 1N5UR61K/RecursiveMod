@@ -1,12 +1,12 @@
 # "Recursive Mod": Recursive's modulators as a stand-alone MIDI CC generator.
 # Built as an instrument with MIDI output, so hosts (Cubase included) can route its
-# MIDI to other tracks. VST3 for now; AU / AUv3 later (AU type: MIDI processor).
+# MIDI to other tracks. VST3 + Standalone;  AU / AUv3 later (AU type: MIDI processor).
 juce_add_plugin(RecursiveMod
   COMPANY_NAME "Recursive"
   BUNDLE_ID com.sourcery-audio.recursivemod
   PLUGIN_MANUFACTURER_CODE Srcy
   PLUGIN_CODE Rmod
-  FORMATS VST3
+  FORMATS VST3 Standalone
   PRODUCT_NAME "Recursive Mod"
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
@@ -24,13 +24,19 @@ set_target_properties(RecursiveModAssets PROPERTIES POSITION_INDEPENDENT_CODE ON
 target_sources(RecursiveMod PRIVATE
   PluginProcessor.cpp
   PluginEditor.cpp
-  ModPanel.cpp)
+  ModPanel.cpp
+  StandaloneApp.cpp
+  WinVirtualMidi.cpp)
 
 target_compile_definitions(RecursiveMod PUBLIC
   JUCE_WEB_BROWSER=0
   JUCE_USE_CURL=0
   JUCE_VST3_CAN_REPLACE_VST2=0
-  JUCE_DISPLAY_SPLASH_SCREEN=0)
+  JUCE_DISPLAY_SPLASH_SCREEN=0
+  # RULE: every standalone offers ASIO on Windows (ASIO SDK files come with JUCE 8.0.17-security).
+  JUCE_ASIO=1
+  # Our own standalone app (StandaloneApp.cpp): audio input kept open for the envelope followers.
+  JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
 
 target_link_libraries(RecursiveMod
   PRIVATE

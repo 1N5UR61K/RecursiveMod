@@ -8,6 +8,8 @@ juce_add_plugin(RecursiveMod
   PLUGIN_CODE Rmod
   FORMATS VST3 Standalone
   PRODUCT_NAME "Recursive Mod"
+  ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon.png"      # the logo sigil, black (same as Recursive)
+  ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon_small.png"
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
   NEEDS_MIDI_OUTPUT TRUE

@@ -15,7 +15,12 @@ Channel Pressure, on a chosen channel, scaled between Min and Max. No audio come
 - Why MIDI CC: the owner's Cubase 11 has no built-in modulators. The end goal is mainly AUv3 for hosts like
   AUM on iPad, where MIDI CC is how modulation tools work. A "host plugin that loads other plugins" was
   discussed and set aside.
-- Formats: **VST3 only for now** (no Standalone, the owner doesn't want one). Later: AU, then AUv3.
+- Formats: **VST3 + Standalone** (Standalone added 19 Dec at the owner's request). Later: AU, then AUv3.
+- **Standalone** (`plugin/StandaloneApp.cpp`, JUCE 8.0.17-security, `JUCE_ASIO=1`): JUCE's standard window, audio input kept open
+  (envelope followers; main input bus is on by default only in the standalone). MIDI goes out through the output chosen in
+  Options > Audio/MIDI Settings (how Sourceweaver does it) AND through a virtual port "Recursive Mod Out" (macOS/Linux built in;
+  Windows only if the virtualMIDI driver / loopMIDI is installed: `plugin/WinVirtualMidi.*`, copied from vox2midi). Windows has no
+  built-in virtual MIDI. Not tested on Windows / with real ports (Linux container has no ALSA sequencer).
   `AU_MAIN_TYPE kAudioUnitType_MIDIProcessor` is already set for when AU is switched on.
 - Built as an **instrument with MIDI output** (IS_SYNTH, NEEDS_MIDI_OUTPUT): that's how Cubase lets other
   MIDI tracks take its MIDI as input. Buses: stereo output (always silent), main input (off by default) and a

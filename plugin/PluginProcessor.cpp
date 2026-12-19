@@ -86,7 +86,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout RmodProcessor::createLayout(
 RmodProcessor::RmodProcessor()
     : AudioProcessor(BusesProperties()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)
-                         .withInput("Input", juce::AudioChannelSet::stereo(), false)
+                         .withInput("Input", juce::AudioChannelSet::stereo(),
+                                    juce::PluginHostType::getPluginLoadedAs() == juce::AudioProcessor::wrapperType_Standalone)
                          .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts(*this, nullptr, "RecursiveMod", createLayout()) {
   for (int m = 0; m < kMods; ++m) {
@@ -102,7 +103,18 @@ RmodProcessor::RmodProcessor()
   stoppedRaw_ = apvts.getRawParameterValue("stopped");
   retrigRaw_ = apvts.getRawParameterValue("retrig");
   modStateLoaded();
+
+  if (wrapperType == wrapperType_Standalone) {
+   #if JUCE_MAC || JUCE_LINUX
+    virtualOut_ = juce::MidiOutput::createNewDevice("Recursive Mod Out");
+   #elif JUCE_WINDOWS
+    winVirtualOut_ = std::make_unique<rmod::WinVirtualMidiPort>("Recursive Mod Out");
+    if (!winVirtualOut_->isOpen()) winVirtualOut_.reset();
+   #endif
+  }
 }
+
+RmodProcessor::~RmodProcessor() = default;
 
 bool RmodProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
   const auto out = layouts.getMainOutputChannelSet();
@@ -273,6 +285,10 @@ void RmodProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
   }
   midi.swapWith(out_);
+  if (!midi.isEmpty()) {
+    if (virtualOut_ != nullptr) virtualOut_->sendBlockOfMessagesNow(midi);
+    if (winVirtualOut_ != nullptr) winVirtualOut_->send(midi);
+  }
 }
 
 // ---- Drawn curves / steps -------------------------------------------------------

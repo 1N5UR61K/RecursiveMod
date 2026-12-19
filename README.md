@@ -50,3 +50,9 @@ Tips
 - **14-bit CC** and **Pitch Bend** move in 16384 small steps instead of 128: smoother, if the
   target supports it.
 - Everything is automatable in Cubase, including each modulator's Macro knob.
+
+## Standalone app
+Recursive Mod also comes as a stand-alone program (`Recursive Mod.exe`). Open **Options > Audio/MIDI Settings**:
+pick your audio device (on Windows choose **ASIO** under *Audio device type*) and, under *MIDI output*, the port that
+should receive the modulation. Other programs see it as a MIDI input. On Mac and Linux it also creates its own port,
+**Recursive Mod Out**. The audio input feeds the envelope followers; no sound comes out.

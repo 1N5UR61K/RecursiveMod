@@ -27,6 +27,7 @@ target_sources(RecursiveMod PRIVATE
   PluginProcessor.cpp
   PluginEditor.cpp
   ModPanel.cpp
+  Presets.cpp
   StandaloneApp.cpp
   WinVirtualMidi.cpp)
 

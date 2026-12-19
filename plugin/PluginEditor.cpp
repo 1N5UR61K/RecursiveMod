@@ -133,6 +133,19 @@ RmodView::RmodView(RmodProcessor& p) : panel(p), proc(p) {
     addAndMakeVisible(*b);
   }
   updateUndoButtons();
+  presetName.setTooltip("The preset: click to open the list (factory sets by theme, and your own). < > step through them. A dot = changed since loading.");
+  presetPrev.setTooltip("Previous preset.");
+  presetNext.setTooltip("Next preset.");
+  presetSave.setTooltip("Save your own preset (all eight modulators with their outputs, curves and steps) to Documents\\RecursiveMod\\Presets.");
+  presetName.onClick = [this] { showPresetMenu(); };
+  presetPrev.onClick = [this] { stepPreset(-1); };
+  presetNext.onClick = [this] { stepPreset(1); };
+  presetSave.onClick = [this] { savePresetDialog(); };
+  for (auto* b : { &presetPrev, &presetName, &presetNext, &presetSave }) {
+    b->setWantsKeyboardFocus(false);
+    addAndMakeVisible(*b);
+  }
+  updatePresetBar();
   setWantsKeyboardFocus(true);
   setSize(kW, kH);
   startTimerHz(10);
@@ -141,6 +154,7 @@ RmodView::RmodView(RmodProcessor& p) : panel(p), proc(p) {
 // The footer shows what the control under the mouse does (Recursive has no tooltip pop-ups either).
 void RmodView::timerCallback() {
   updateUndoButtons();
+  updatePresetBar();
   juce::String tip;
   auto* c = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
   if (c != nullptr && (c == this || isParentOf(c)))
@@ -150,6 +164,69 @@ void RmodView::timerCallback() {
         if (tip.isNotEmpty()) break;
       }
   if (tip.isNotEmpty() && tip != hint) { hint = tip; repaint(hintArea); }
+}
+
+void RmodView::showPresetMenu() {
+  juce::PopupMenu m;
+  const auto& fac = rmpresets::factory();
+  for (const auto& cat : rmpresets::categories()) {
+    juce::PopupMenu sub;
+    for (int i = 0; i < int(fac.size()); ++i)
+      if (cat == fac[size_t(i)].category) sub.addItem(1 + i, fac[size_t(i)].name, true, proc.presetIndex == i);
+    m.addSubMenu(cat, sub);
+  }
+  const auto users = rmpresets::userPresets();
+  m.addSeparator();
+  m.addSectionHeader("Your presets");
+  if (users.isEmpty()) m.addItem(-1, "(none yet: press Save)", false);
+  for (int i = 0; i < users.size(); ++i)
+    m.addItem(1000 + i, users[i].getFileNameWithoutExtension(), true, proc.presetIndex == int(fac.size()) + i);
+  m.addSeparator();
+  m.addItem(5000, "Open the presets folder");
+  m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&presetName), [this, users](int r) {
+    if (r >= 1 && r < 1000) proc.loadFactory(r - 1);
+    else if (r >= 1000 && r < 5000 && r - 1000 < users.size()) proc.loadUserPreset(users[r - 1000]);
+    else if (r == 5000) { rmpresets::userFolder().createDirectory(); rmpresets::userFolder().startAsProcess(); }
+    updatePresetBar();
+    updateUndoButtons();
+  });
+}
+
+void RmodView::stepPreset(int dir) {
+  const int nf = int(rmpresets::factory().size());
+  const auto users = rmpresets::userPresets();
+  const int total = nf + users.size();
+  const int i = proc.presetIndex < 0 ? 0 : (proc.presetIndex + dir + total) % total;
+  if (i < nf) proc.loadFactory(i); else proc.loadUserPreset(users[i - nf]);
+  updatePresetBar();
+  updateUndoButtons();
+}
+
+void RmodView::savePresetDialog() {
+  auto* w = new juce::AlertWindow("Save preset", "Name your preset. It keeps all eight modulators: settings, outputs, curves and steps.",
+                                  juce::MessageBoxIconType::NoIcon, this);
+  w->addTextEditor("name", proc.presetName == "Init" ? juce::String("My modulation") : proc.presetName);
+  w->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
+  w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+  w->enterModalState(true, juce::ModalCallbackFunction::create([this, w](int r) {
+    if (r == 1) {
+      hint = proc.saveUserPreset(w->getTextEditorContents("name"))
+                 ? "Saved to " + rmpresets::userFolder().getFullPathName()
+                 : juce::String("Couldn't save the preset (check the name).");
+      updatePresetBar();
+      repaint(hintArea);
+    }
+  }), true);
+}
+
+void RmodView::updatePresetBar() {
+  const auto text = proc.presetName + (proc.presetDirty.load() ? juce::String::fromUTF8(" \xe2\x80\xa2") : juce::String());
+  if (presetName.getButtonText() != text) presetName.setButtonText(text);
+  const auto& fac = rmpresets::factory();
+  const juce::String info = proc.presetIndex >= 0 && proc.presetIndex < int(fac.size())
+                                ? juce::String(fac[size_t(proc.presetIndex)].info)
+                                : (proc.presetIndex >= int(fac.size()) ? juce::String("Your own preset.") : juce::String());
+  if (info != presetInfo) { presetInfo = info; repaint(presetInfoArea); }
 }
 
 void RmodView::updateUndoButtons() {
@@ -182,6 +259,10 @@ void RmodView::paint(juce::Graphics& g) {
   g.setColour(theme::phosphor.withAlpha(0.8f));
   g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
   g.drawText(juce::String(juce::CharPointer_UTF8("8 MODULATORS  \xe2\x86\x92  MIDI CC")), 71, 35, 300, 16, juce::Justification::left);
+  // Preset row: what the loaded preset does.
+  g.setColour(theme::dim);
+  g.setFont(juce::FontOptions(11.5f));
+  g.drawFittedText(presetInfo, presetInfoArea, juce::Justification::centredLeft, 2);
   // Footer: help for whatever the mouse is over.
   g.setColour(theme::screen.withAlpha(0.85f));
   g.fillRoundedRectangle(hintArea.toFloat(), 5.0f);
@@ -207,6 +288,18 @@ void RmodView::resized() {
     redoBtn.setBounds(right.removeFromRight(54).withTrimmedTop(14).withHeight(24));
     right.removeFromRight(6);
     undoBtn.setBounds(right.removeFromRight(54).withTrimmedTop(14).withHeight(24));
+  }
+  {
+    auto row = r.removeFromTop(34);
+    presetPrev.setBounds(row.removeFromLeft(28).withTrimmedTop(2).withHeight(28));
+    row.removeFromLeft(2);
+    presetName.setBounds(row.removeFromLeft(220).withTrimmedTop(2).withHeight(28));
+    row.removeFromLeft(2);
+    presetNext.setBounds(row.removeFromLeft(28).withTrimmedTop(2).withHeight(28));
+    row.removeFromLeft(8);
+    presetSave.setBounds(row.removeFromLeft(56).withTrimmedTop(2).withHeight(28));
+    row.removeFromLeft(14);
+    presetInfoArea = row;
   }
   hintArea = r.removeFromBottom(40).withTrimmedBottom(8);
   r.removeFromBottom(6);

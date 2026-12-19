@@ -283,6 +283,128 @@ void undoChecks() {
   check(!p.undoManager.canUndo() && !p.undoManager.canRedo(), "loading a project starts a fresh history");
 }
 
+void presetChecks() {
+  printf("-- presets --\n");
+  const auto tmp = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("rmod_test_presets");
+  tmp.deleteRecursively();
+  rmpresets::setUserFolderForTests(tmp);
+  RmodProcessor p;
+  p.enableAllBuses();
+  p.prepareToPlay(48000.0, 512);
+  FakePlayHead ph;
+  ph.playing = true;
+  p.setPlayHead(&ph);
+  const auto& list = rmpresets::factory();
+  check(list.size() >= 25 && std::string(list[0].name) == "Init", "factory list has " + juce::String(int(list.size())) + " presets, starting with Init");
+  // Every id in every factory preset is a real parameter and in range.
+  bool idsOk = true;
+  juce::String bad;
+  for (const auto& f : list)
+    for (const auto& sl : f.slots) {
+      idsOk = idsOk && sl.slot >= 0 && sl.slot < RmodProcessor::kMods;
+      for (const auto& v : sl.values) {
+        auto* prm = p.apvts.getParameter(params::modId(sl.slot, v.id));
+        if (prm == nullptr) { idsOk = false; bad = juce::String(f.name) + ": " + v.id; continue; }
+        const auto range = prm->getNormalisableRange();
+        const float plain = v.plain;
+        if (plain < range.start - 1e-4f || plain > range.end + 1e-4f) { idsOk = false; bad = juce::String(f.name) + ": " + v.id + " out of range"; }
+      }
+    }
+  check(idsOk, "every factory preset uses real parameters in range " + bad);
+
+  // Loading, one undo step each, and unlisted slots go back to Off.
+  setP(p, 1, "type", mmfx::Modulator::RANDOM);
+  p.undoManager.clearUndoHistory();
+  int slowSweep = -1;
+  for (int i = 0; i < int(list.size()); ++i) if (std::string(list[size_t(i)].name) == "Slow Sweep") slowSweep = i;
+  p.loadFactory(slowSweep);
+  auto I = [&](int slot, const char* w) { return juce::roundToInt(p.apvts.getRawParameterValue(params::modId(slot, w))->load()); };
+  check(I(0, "type") == mmfx::Modulator::LFO && I(0, "cc") == 74 && std::abs(p.outSettings(0).lo - 0.15f) < 1e-3f,
+        "Slow Sweep: Mod 1 is an LFO on CC 74, 15%..85%");
+  check(I(1, "type") == 0, "slots the preset doesn't list are reset to Off");
+  check(p.presetName == "Slow Sweep" && !p.presetDirty.load() && p.presetIndex == slowSweep, "the name is shown, not marked as edited");
+  setP(p, 0, "min", 0.3f);
+  check(p.presetDirty.load(), "touching a knob marks the preset as edited");
+  p.undoManager.undoCurrentTransactionOnly();  // (the knob change above went in without a gesture: nothing to undo there)
+  p.undoManager.clearUndoHistory();
+  p.loadFactory(0);
+  check(I(0, "type") == 0, "Init switches everything off");
+  p.undo();
+  check(I(0, "type") == 0, "(history was cleared above: nothing to undo)");
+  p.loadFactory(slowSweep);
+  p.undoManager.beginNewTransaction();
+  p.loadFactory(0);
+  p.undo();
+  check(I(0, "type") == mmfx::Modulator::LFO && I(0, "cc") == 74, "loading a preset is ONE undo step (undo brings Slow Sweep back)");
+  p.redo();
+  check(I(0, "type") == 0, "... and redo goes forward again");
+
+  // Drawn data: steps and curves.
+  int gate = -1, swell = -1, retrigPreset = -1;
+  for (int i = 0; i < int(list.size()); ++i) {
+    if (std::string(list[size_t(i)].name) == "Trance Gate") gate = i;
+    if (std::string(list[size_t(i)].name) == "Note Swell") swell = i;
+  }
+  retrigPreset = swell;
+  p.loadFactory(gate);
+  check(I(0, "type") == mmfx::Modulator::STEP && I(0, "steps") == 16 && std::abs(p.getModData(0).steps[2] - 1.0f) < 1e-6f &&
+        std::abs(p.getModData(0).steps[1]) < 1e-6f, "Trance Gate: 16 steps with its own pattern");
+  p.undo();
+  check(I(0, "type") == 0 && std::abs(p.getModData(0).steps[1] - mmfx::ModData().steps[1]) < 1e-6f, "undo also restores the steps");
+  p.loadFactory(slowSweep);
+  const float retrigBefore = p.apvts.getRawParameterValue("retrig")->load();
+  check(retrigBefore < 0.5f, "Notes Retrigger is off after normal presets");
+  p.loadFactory(retrigPreset);
+  check(p.apvts.getRawParameterValue("retrig")->load() > 0.5f && I(0, "oneshot") == 1, "Note Swell is a one-shot and switches Notes Retrigger on");
+  p.loadFactory(slowSweep);
+  check(p.apvts.getRawParameterValue("retrig")->load() > 0.5f, "a normal preset leaves Notes Retrigger alone");
+  setG(p, "retrig", 0);
+
+  // MIDI comes out of every preset, all valid.
+  int silent = 0;
+  juce::String silentNames;
+  for (int i = 1; i < int(list.size()); ++i) {
+    p.loadFactory(i);
+    ph.ppq = 0.0;
+    auto st = run(p, ph, 1.0, 0, [](juce::AudioBuffer<float>& b) {
+      for (int c = 0; c < b.getNumChannels(); ++c) for (int k = 0; k < b.getNumSamples(); ++k) b.setSample(c, k, 0.4f * std::sin(0.03f * float(k)));
+    });
+    bool valid = true;
+    for (auto s : st.statuses) { const int hi = s & 0xF0; valid = valid && (hi == 0xB0 || hi == 0xE0 || hi == 0xD0); }
+    if (!valid) check(false, juce::String(list[size_t(i)].name) + " sends something that isn't CC / bend / pressure");
+    // Macros send their value once and then stay quiet: that is fine, but everything else must be moving.
+    if (st.events == 0) { ++silent; silentNames += juce::String(list[size_t(i)].name) + " "; }
+  }
+  check(silent == 0, "every factory preset sends MIDI (silent: " + silentNames + ")");
+
+  // User presets: save, change, load back.
+  p.loadFactory(slowSweep);
+  setP(p, 2, "type", mmfx::Modulator::LFO);
+  setP(p, 2, "cc", 91);
+  setG(p, "thru", 1);
+  auto d = p.getModData(3);
+  d.steps[5] = 0.77f;
+  p.setModData(3, d);
+  check(p.saveUserPreset("Test A") && p.presetName == "Test A" && !p.presetDirty.load(), "Save writes a user preset and names it");
+  check(rmpresets::userPresets().size() == 1 && rmpresets::userPresets()[0].getFileName() == "Test A.rmpreset", "... as Test A.rmpreset in the presets folder");
+  p.loadFactory(0);
+  setG(p, "thru", 0);
+  check(I(2, "type") == 0, "(reset to Init)");
+  check(p.loadUserPreset(rmpresets::userPresets()[0]), "the saved preset loads");
+  check(I(2, "type") == mmfx::Modulator::LFO && I(2, "cc") == 91 && I(0, "cc") == 74 && std::abs(p.getModData(3).steps[5] - 0.77f) < 1e-3f,
+        "... with its settings and drawn steps");
+  check(p.apvts.getRawParameterValue("thru")->load() < 0.5f, "... but MIDI Thru (wiring of this session) is not part of a preset");
+  check(p.presetIndex == int(list.size()), "its place in the list is right after the factory presets");
+  // The name and the dot survive saving the project.
+  setP(p, 0, "min", 0.4f);
+  juce::MemoryBlock mb;
+  p.getStateInformation(mb);
+  RmodProcessor q;
+  q.setStateInformation(mb.getData(), int(mb.getSize()));
+  check(q.presetName == "Test A" && q.presetDirty.load() && q.presetIndex == int(list.size()), "the preset name and the 'edited' dot survive save / load of the project");
+  tmp.deleteRecursively();
+}
+
 void uiChecks() {
   printf("-- window --\n");
   RmodProcessor p;
@@ -340,6 +462,7 @@ int main() {
   coreChecks();
   processorChecks();
   undoChecks();
+  presetChecks();
   uiChecks();
   printf("\n%s (%d failed)\n", fails == 0 ? "ALL PASSED" : "SOME CHECKS FAILED", fails);
   return fails;

@@ -47,6 +47,13 @@ Tips
 - **Notes Retrigger** (off by default: the modulators run freely). Switch it on and MIDI notes restart
   the LFO, AD, Shape and Step Mod (when Timing is Free) and play Shape's One-Shot mode. Put MIDI notes
   on Recursive Mod's own instrument track to use that.
+- **Presets** (the row under the title): click the name for the list, `<` `>` to step through, **Save** to keep your
+  own. There are 30 factory presets in themes (Filter & Tone, Pan & Level, Pitch, Rhythm, Chaos & Drift, Follow & Macro,
+  Note Envelopes, Showcase), and they use the usual CC numbers (74 cutoff, 71 resonance, 10 pan, 11 expression, 7 volume...)
+  so they work on most synths straight away; change the CC number if yours differs. A preset holds all eight modulators
+  (settings, outputs, curves, steps). A dot after the name means you changed it since loading. Loading one is one Undo step.
+  It never touches MIDI Thru or "When the DAW is stopped"; only the two *Note Envelopes* presets switch Notes Retrigger on.
+  Your own presets are files in `Documents\RecursiveMod\Presets` (you can copy them to another PC).
 - **Undo / Redo:** the buttons at the top, or Ctrl+Z and Ctrl+Y (Ctrl+Shift+Z) while the window has
   focus. Every knob, menu and switch change and every drawn curve or step edit is one step.
 - **Min / Max** limit how far the CC moves. Min above Max flips it upside down.

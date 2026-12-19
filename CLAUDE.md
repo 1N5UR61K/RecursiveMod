@@ -48,6 +48,14 @@ Channel Pressure, on a chosen channel, scaled between Min and Max. No audio come
   (`parameterGestureChanged`, `ParamAction`) and every `commitModData` (`ModDataAction`) = one step. DAW automation
   is not recorded; loading a state clears the history. Header Undo / Redo buttons + Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z
   (`RmodView::keyPressed`, window must have focus). LEARN is not undoable (not a parameter).
+- **Presets (v0.1.4)**, modelled on phraseFlow's: `plugin/Presets.*` = factory list (**append-only**, saved sessions remember
+  the index; plain data: `Slot` = which `modN_` params, Shape curve preset, step levels; unlisted slots reset to Off; optional
+  `retrig`) + user presets = apvts state XML in `Documents/RecursiveMod/Presets/*.rmpreset` (without thru/stopped/uiWidth).
+  `RmodProcessor::loadFactory/loadUserPreset/saveUserPreset` -> `applyPreset` = ONE undo step (ParamAction + ModDataAction).
+  A preset covers `mod1_..mod8_*`, MODDATA and (only when listed) `retrig`; never `thru`/`stopped`. `presetName/presetIndex/
+  presetDirty` are saved in the state (old sessions load as an edited "Init"). Preset row under the header (`RmodView::kH` = 658).
+  Ideas came from Live 12's LFO / Shaper MIDI / Envelope MIDI and Model:Cycles' LFO setup (wave, speed x multiplier, depth,
+  reset on note = our Notes Retrigger, start phase). Test app: `presetChecks()` (`setUserFolderForTests` keeps it out of Documents).
 - UI (`plugin/ModPanel.*`, `PluginEditor.*`): 8 tabs (type, output, live bar), left = Recursive's slot editor,
   right = `OutputPanel` (Send as, channel, CC menu with common CC names, Min/Max, live value, LEARN,
   how-to text). Synced timing: the Rate knob's place shows a knob on `note` (choice param, labelled "Rate"),
@@ -73,4 +81,4 @@ Channel Pressure, on a chosen channel, scaled between Min and Max. No audio come
    Retrigger switch + the two note setups) awaiting the owner's test; MIDI Learn and side-chain still untested.
 2. `.github/workflows/build.yml` (added 10 Dec 2026): Windows VST3 + runs RecursiveModTest; macOS universal
    VST3 (unsigned, untested on a Mac). Downloads appear under each run's "Artifacts". First run not yet seen.
-3. Later: presets, AU (switch on in FORMATS + add `RecursiveMod_AU` to the macOS CI job), AUv3 for AUM.
+3. Later: AU (switch on in FORMATS + add `RecursiveMod_AU` to the macOS CI job), AUv3 for AUM.

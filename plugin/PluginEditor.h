@@ -20,14 +20,20 @@ class RmodLook : public juce::LookAndFeel_V4 {
 // Everything inside the window, laid out at kW x kH and scaled to the window size.
 class RmodView : public juce::Component, private juce::Timer {
  public:
-  static constexpr int kW = 880, kH = 624;
+  static constexpr int kW = 880, kH = 658;  // 624 + the preset row
   explicit RmodView(RmodProcessor& p);
   void paint(juce::Graphics&) override;
   void resized() override;
   bool keyPressed(const juce::KeyPress&) override;
   ModPanel panel;
   juce::TextButton undoBtn { "Undo" }, redoBtn { "Redo" };
+  juce::TextButton presetPrev { "<" }, presetName, presetNext { ">" }, presetSave { "Save" };
  private:
+  void showPresetMenu();
+  void stepPreset(int dir);
+  void savePresetDialog();
+  void updatePresetBar();
+  juce::String presetInfo;
   void timerCallback() override;
   void updateUndoButtons();
   RmodProcessor& proc;
@@ -36,7 +42,7 @@ class RmodView : public juce::Component, private juce::Timer {
   std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> aThru, aRetrig;
   juce::Image back;
   juce::String hint;
-  juce::Rectangle<int> hintArea;
+  juce::Rectangle<int> hintArea, presetInfoArea;
 };
 
 class RmodEditor : public juce::AudioProcessorEditor {

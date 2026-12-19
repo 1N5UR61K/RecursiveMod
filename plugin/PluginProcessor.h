@@ -11,6 +11,7 @@
 #include "mod/modulators.h"
 #include "out/midi_out.h"
 #include "Params.h"
+#include "Presets.h"
 #include "WinVirtualMidi.h"
 
 class RmodProcessor : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener {
@@ -68,6 +69,15 @@ class RmodProcessor : public juce::AudioProcessor, private juce::AudioProcessorP
   bool undo();
   bool redo();
 
+  // Presets: the 8 modulators (settings, outputs, drawn shapes and steps) and, for a few, Notes Retrigger.
+  // Loading one is a single undo step. List = factory presets, then the user's own (Documents/RecursiveMod/Presets).
+  void loadFactory(int index);
+  bool loadUserPreset(const juce::File& file);
+  bool saveUserPreset(const juce::String& name);
+  juce::String presetName { "Init" };
+  std::atomic<bool> presetDirty { false };  // changed since it was loaded
+  int presetIndex = 0;                      // position in the combined list (factory, then user), -1 = unknown
+
   // The value each slot sent last (-1 = nothing yet), for the display.
   std::array<std::atomic<int>, kMods> lastSent {};
 
@@ -75,7 +85,11 @@ class RmodProcessor : public juce::AudioProcessor, private juce::AudioProcessorP
   static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
   void writeModDataToState(int i);
   void modStateLoaded();
-  void parameterValueChanged(int, float) override {}
+  void parameterValueChanged(int, float) override { if (!loadingPreset_.load()) presetDirty.store(true); }
+  void applyPreset(const std::map<juce::String, float>& normalised, const std::array<mmfx::ModData, kMods>& data,
+                   const juce::String& name);
+  static mmfx::ModData parseModData(const juce::ValueTree& tree, int slot);
+  std::atomic<bool> loadingPreset_ { false };
   void parameterGestureChanged(int index, bool starting) override;
   std::map<int, float> gestureStart_;
   bool undoing_ = false;  // true while undo/redo (or a load) moves parameters: not recorded again

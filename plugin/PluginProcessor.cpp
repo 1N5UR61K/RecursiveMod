@@ -299,6 +299,7 @@ void RmodProcessor::setModData(int i, const mmfx::ModData& d) {
   modData_[size_t(i)] = d;
   modBox_[size_t(i)]->publish(d);
   writeModDataToState(i);
+  if (!loadingPreset_.load()) presetDirty.store(true);
 }
 
 namespace {
@@ -361,33 +362,139 @@ void RmodProcessor::writeModDataToState(int i) {
   tree.setProperty("steps" + juce::String(i + 1), steps.joinIntoString(","), nullptr);
 }
 
+mmfx::ModData RmodProcessor::parseModData(const juce::ValueTree& tree, int i) {
+  mmfx::ModData d;
+  if (tree.isValid()) {
+    const auto nodes = juce::StringArray::fromTokens(tree.getProperty("shape" + juce::String(i + 1)).toString(), ";", "");
+    if (nodes.size() >= 2) {
+      d.nodeCount = 0;
+      for (const auto& nd : nodes) {
+        const auto v = juce::StringArray::fromTokens(nd, " ", "");
+        if (v.size() < 3 || d.nodeCount >= mmfx::ModData::kMaxNodes) continue;
+        d.nodes[d.nodeCount++] = { v[0].getFloatValue(), v[1].getFloatValue(), v[2].getFloatValue() };
+      }
+      d.sortNodes();
+    }
+    const auto steps = juce::StringArray::fromTokens(tree.getProperty("steps" + juce::String(i + 1)).toString(), ",", "");
+    for (int k = 0; k < std::min(steps.size(), mmfx::ModData::kMaxSteps); ++k)
+      d.steps[k] = juce::jlimit(0.0f, 1.0f, steps[k].getFloatValue());
+  }
+  return d;
+}
+
 void RmodProcessor::modStateLoaded() {
   const auto tree = apvts.state.getChildWithName("MODDATA");
   for (int i = 0; i < kMods; ++i) {
-    mmfx::ModData d;
-    if (tree.isValid()) {
-      const auto nodes = juce::StringArray::fromTokens(tree.getProperty("shape" + juce::String(i + 1)).toString(), ";", "");
-      if (nodes.size() >= 2) {
-        d.nodeCount = 0;
-        for (const auto& nd : nodes) {
-          const auto v = juce::StringArray::fromTokens(nd, " ", "");
-          if (v.size() < 3 || d.nodeCount >= mmfx::ModData::kMaxNodes) continue;
-          d.nodes[d.nodeCount++] = { v[0].getFloatValue(), v[1].getFloatValue(), v[2].getFloatValue() };
-        }
-        d.sortNodes();
-      }
-      const auto steps = juce::StringArray::fromTokens(tree.getProperty("steps" + juce::String(i + 1)).toString(), ",", "");
-      for (int k = 0; k < std::min(steps.size(), mmfx::ModData::kMaxSteps); ++k)
-        d.steps[k] = juce::jlimit(0.0f, 1.0f, steps[k].getFloatValue());
-    }
-    modData_[size_t(i)] = d;
-    modBox_[size_t(i)]->publish(d);
+    modData_[size_t(i)] = parseModData(tree, i);
+    modBox_[size_t(i)]->publish(modData_[size_t(i)]);
   }
+}
+
+// ---- Presets ---------------------------------------------------------------------------
+
+namespace {
+bool sameData(const mmfx::ModData& a, const mmfx::ModData& b) {
+  if (a.nodeCount != b.nodeCount) return false;
+  for (int k = 0; k < a.nodeCount; ++k)
+    if (a.nodes[k].x != b.nodes[k].x || a.nodes[k].y != b.nodes[k].y || a.nodes[k].curve != b.nodes[k].curve) return false;
+  for (int k = 0; k < mmfx::ModData::kMaxSteps; ++k)
+    if (a.steps[k] != b.steps[k]) return false;
+  return true;
+}
+}  // namespace
+
+// Moves every modulator parameter to `normalised` (or its default when not listed) and the drawn data to `data`,
+// as ONE undo step.
+void RmodProcessor::applyPreset(const std::map<juce::String, float>& normalised, const std::array<mmfx::ModData, kMods>& data,
+                                const juce::String& name) {
+  const juce::ScopedValueSetter<bool> quietUndo(undoing_, true);  // no step per knob
+  loadingPreset_.store(true);
+  undoManager.beginNewTransaction("Preset: " + name);
+  for (auto* prm : getParameters()) {
+    auto* r = dynamic_cast<juce::RangedAudioParameter*>(prm);
+    if (r == nullptr) continue;
+    const auto id = r->getParameterID();
+    const bool isMod = id.startsWith("mod");
+    if (!isMod && id != "retrig") continue;
+    auto it = normalised.find(id);
+    if (it == normalised.end() && !isMod) continue;  // Notes Retrigger: only when the preset names it
+    const float to = it != normalised.end() ? it->second : r->getDefaultValue(), from = r->getValue();
+    if (std::abs(to - from) > 1e-7f) undoManager.perform(new ParamAction(*r, from, to));
+  }
+  for (int i = 0; i < kMods; ++i)
+    if (!sameData(modData_[size_t(i)], data[size_t(i)])) undoManager.perform(new ModDataAction(*this, i, modData_[size_t(i)], data[size_t(i)]));
+  loadingPreset_.store(false);
+  presetName = name;
+  presetDirty.store(false);
+  gestureStart_.clear();
+}
+
+void RmodProcessor::loadFactory(int index) {
+  const auto& list = rmpresets::factory();
+  if (index < 0 || index >= int(list.size())) return;
+  const auto& f = list[size_t(index)];
+  std::map<juce::String, float> norm;
+  std::array<mmfx::ModData, kMods> data;
+  auto set = [&](const juce::String& id, float plain) {
+    if (auto* p = apvts.getParameter(id)) norm[id] = p->convertTo0to1(plain);
+  };
+  for (const auto& sl : f.slots) {
+    if (sl.slot < 0 || sl.slot >= kMods) continue;
+    for (const auto& v : sl.values) set(params::modId(sl.slot, v.id), v.plain);
+    auto& d = data[size_t(sl.slot)];
+    if (sl.shape >= 0) d.setPreset(sl.shape);
+    for (size_t k = 0; k < sl.steps.size() && k < size_t(mmfx::ModData::kMaxSteps); ++k) d.steps[k] = juce::jlimit(0.0f, 1.0f, sl.steps[k]);
+  }
+  if (f.retrig >= 0) set("retrig", float(f.retrig));
+  applyPreset(norm, data, f.name);
+  presetIndex = index;
+}
+
+bool RmodProcessor::loadUserPreset(const juce::File& file) {
+  auto xml = juce::XmlDocument::parse(file);
+  if (!xml) return false;
+  const auto state = juce::ValueTree::fromXml(*xml);
+  if (!state.isValid() || !state.hasType(apvts.state.getType())) return false;
+  std::map<juce::String, float> norm;
+  for (const auto& child : state) {
+    if (!child.hasType("PARAM")) continue;
+    const auto id = child.getProperty("id").toString();
+    if (auto* p = apvts.getParameter(id)) norm[id] = p->convertTo0to1(float(child.getProperty("value")));
+  }
+  std::array<mmfx::ModData, kMods> data;
+  const auto tree = state.getChildWithName("MODDATA");
+  for (int i = 0; i < kMods; ++i) data[size_t(i)] = parseModData(tree, i);
+  applyPreset(norm, data, file.getFileNameWithoutExtension());
+  presetIndex = int(rmpresets::factory().size()) + rmpresets::userPresets().indexOf(file);
+  return true;
+}
+
+bool RmodProcessor::saveUserPreset(const juce::String& name) {
+  const auto clean = juce::File::createLegalFileName(name.trim());
+  if (clean.isEmpty()) return false;
+  auto folder = rmpresets::userFolder();
+  if (!folder.createDirectory()) return false;
+  auto state = apvts.copyState();
+  for (auto id : { "uiWidth", "presetName", "presetDirty", "presetIndex" }) state.removeProperty(id, nullptr);
+  for (int c = state.getNumChildren() - 1; c >= 0; --c) {  // the wiring of this DAW session is not part of a sound
+    const auto id = state.getChild(c).getProperty("id").toString();
+    if (id == "thru" || id == "stopped") state.removeChild(c, nullptr);
+  }
+  const auto file = folder.getChildFile(clean + ".rmpreset");
+  auto xml = state.createXml();
+  if (!xml || !xml->writeTo(file)) return false;
+  presetName = clean;
+  presetDirty.store(false);
+  presetIndex = int(rmpresets::factory().size()) + rmpresets::userPresets().indexOf(file);
+  return true;
 }
 
 // ---- State -------------------------------------------------------------------------
 
 void RmodProcessor::getStateInformation(juce::MemoryBlock& dest) {
+  apvts.state.setProperty("presetName", presetName, nullptr);
+  apvts.state.setProperty("presetDirty", presetDirty.load(), nullptr);
+  apvts.state.setProperty("presetIndex", presetIndex, nullptr);
   if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, dest);
 }
 
@@ -397,6 +504,11 @@ void RmodProcessor::setStateInformation(const void* data, int size) {
       apvts.replaceState(juce::ValueTree::fromXml(*xml));
       modStateLoaded();
       setLearn(-1);
+      // Which preset this was (a session from before presets existed counts as an edited Init).
+      const bool known = apvts.state.hasProperty("presetName");
+      presetName = known ? apvts.state.getProperty("presetName").toString() : juce::String("Init");
+      presetDirty.store(known ? bool(apvts.state.getProperty("presetDirty", false)) : true);
+      presetIndex = known ? int(apvts.state.getProperty("presetIndex", 0)) : 0;
       gestureStart_.clear();
       undoManager.clearUndoHistory();  // a loaded project starts with a fresh history
     }

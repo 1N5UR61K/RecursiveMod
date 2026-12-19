@@ -6,6 +6,7 @@ target_sources(RecursiveModTest PRIVATE
   ../plugin/PluginProcessor.cpp
   ../plugin/PluginEditor.cpp
   ../plugin/ModPanel.cpp
+  ../plugin/Presets.cpp
   ../plugin/WinVirtualMidi.cpp)
 target_include_directories(RecursiveModTest PRIVATE ../plugin)
 target_compile_definitions(RecursiveModTest PRIVATE

@@ -59,7 +59,7 @@ inline juce::String tooltip(const juce::String& id) {
     { "mod_min", "The value sent when the modulator is at its lowest. Set Min above Max to turn the movement upside down." },
     { "mod_max", "The value sent when the modulator is at its highest. Set Max below Min to turn the movement upside down." },
     { "thru", "MIDI Thru: pass the MIDI coming into the plugin (your keyboard's notes etc.) on to its output, together with the modulation. Lets you play the target synth through Recursive Mod." },
-    { "retrig", "Notes Retrigger: incoming MIDI notes restart the LFO, AD, Shape and Step Mod (when Timing is Free) and fire Shape's One-Shot. Turn it off if you only pass notes through (MIDI Thru) and want the modulators to keep flowing." },
+    { "retrig", "Notes Retrigger: incoming MIDI notes restart the LFO, AD, Shape and Step Mod (when Timing is Free) and fire Shape's One-Shot. Off (the default) = the modulators run freely and notes only pass through (MIDI Thru)." },
     { "stopped", "What the modulators do while your DAW is stopped: keep moving, or hold still. (The Envelope Follower and Macro always keep working.)" },
     { "learn", "LEARN: while this is on, only this modulator sends MIDI, so your synth's MIDI Learn picks up the right CC. Turn on Learn here, then MIDI Learn in your synth, then turn this off." },
   };

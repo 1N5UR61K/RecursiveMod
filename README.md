@@ -38,14 +38,17 @@ so Recursive Mod has to be picked by name. Two ways to keep playing notes too:
 - **B. Play through Recursive Mod.** Give Recursive Mod's own instrument track input = All MIDI Inputs
   and switch on its Monitor (or record-enable). Switch on **MIDI THRU** in Recursive Mod: your notes now
   come out of it together with the CCs, so the synth's track only needs input = Recursive Mod.
-  Switch off **NOTES RETRIGGER** if you don't want your notes to restart the modulators.
+  Leave **NOTES RETRIGGER** off (the default) so the modulators keep running freely while you play.
 
 Tips
 - **Envelope Follower:** it listens to the plugin's side-chain input. In the Recursive Mod window's
   top bar in Cubase, switch on side-chain, then send the audio track you want to follow to it
   (the track's Sends > Recursive Mod - Sidechain).
-- **MIDI notes retrigger** the LFO, AD, Shape and Step Mod (when Timing is Free) and play Shape's
-  One-Shot mode. Put MIDI notes on Recursive Mod's own instrument track to use that.
+- **Notes Retrigger** (off by default: the modulators run freely). Switch it on and MIDI notes restart
+  the LFO, AD, Shape and Step Mod (when Timing is Free) and play Shape's One-Shot mode. Put MIDI notes
+  on Recursive Mod's own instrument track to use that.
+- **Undo / Redo:** the buttons at the top, or Ctrl+Z and Ctrl+Y (Ctrl+Shift+Z) while the window has
+  focus. Every knob, menu and switch change and every drawn curve or step edit is one step.
 - **Min / Max** limit how far the CC moves. Min above Max flips it upside down.
 - **14-bit CC** and **Pitch Bend** move in 16384 small steps instead of 128: smoother, if the
   target supports it.

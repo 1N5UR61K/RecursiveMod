@@ -5,6 +5,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
+#include <map>
 #include <atomic>
 #include <vector>
 #include "mod/modulators.h"
@@ -12,7 +13,7 @@
 #include "Params.h"
 #include "WinVirtualMidi.h"
 
-class RmodProcessor : public juce::AudioProcessor {
+class RmodProcessor : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener {
  public:
   static constexpr int kMods = 8;
   static constexpr int kStep = 64;  // modulators run (and may send) every 64 samples
@@ -61,6 +62,12 @@ class RmodProcessor : public juce::AudioProcessor {
   void setLearn(int slot);
   int learnSlot() const { return learn_.load(); }
 
+  // Undo / redo: every knob / menu / button gesture made in the window is one step, and so is
+  // every edit of a drawn shape or step sequence. DAW automation is not recorded.
+  juce::UndoManager undoManager { 100000, 30 };
+  bool undo();
+  bool redo();
+
   // The value each slot sent last (-1 = nothing yet), for the display.
   std::array<std::atomic<int>, kMods> lastSent {};
 
@@ -68,6 +75,10 @@ class RmodProcessor : public juce::AudioProcessor {
   static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
   void writeModDataToState(int i);
   void modStateLoaded();
+  void parameterValueChanged(int, float) override {}
+  void parameterGestureChanged(int index, bool starting) override;
+  std::map<int, float> gestureStart_;
+  bool undoing_ = false;  // true while undo/redo (or a load) moves parameters: not recorded again
 
   struct ModRaw {
     std::atomic<float>*type, *sync, *rate, *note, *wave, *shape, *phase, *rndph, *atk, *rel, *thresh, *gain, *model,

@@ -18,12 +18,12 @@ jobs:
           - name: Windows
             os: windows-latest
             configure: cmake -B build -A x64 -T ClangCL
-            targets: RecursiveMod_VST3 RecursiveModTest
+            targets: RecursiveMod_VST3 RecursiveMod_Standalone RecursiveModTest
           # Universal (Apple Silicon + Intel) VST3. AU comes later.
           - name: macOS
             os: macos-latest
             configure: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 -DRMOD_BUILD_TEST=OFF
-            targets: RecursiveMod_VST3
+            targets: RecursiveMod_VST3 RecursiveMod_Standalone
 
     steps:
       - uses: actions/checkout@v5
@@ -51,6 +51,7 @@ jobs:
           mkdir -p dist
           ART=$(find build -type d -name "RecursiveMod_artefacts" | head -1)
           cp -R "$ART"/Release/VST3/*.vst3 dist/
+          cp -R "$ART"/Release/Standalone/* dist/
           cp README.md dist/
           ls -la dist
 

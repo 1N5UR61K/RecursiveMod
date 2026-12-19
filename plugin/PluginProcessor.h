@@ -2,6 +2,7 @@
 // (CC, 14-bit CC, pitch bend or channel pressure). No audio comes out; an optional
 // side-chain input feeds the envelope followers.
 #pragma once
+#include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include <map>
@@ -10,6 +11,7 @@
 #include "mod/modulators.h"
 #include "out/midi_out.h"
 #include "Params.h"
+#include "WinVirtualMidi.h"
 
 class RmodProcessor : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener {
  public:
@@ -17,7 +19,7 @@ class RmodProcessor : public juce::AudioProcessor, private juce::AudioProcessorP
   static constexpr int kStep = 64;  // modulators run (and may send) every 64 samples
 
   RmodProcessor();
-  ~RmodProcessor() override = default;
+  ~RmodProcessor() override;
 
   void prepareToPlay(double sampleRate, int samplesPerBlock) override;
   void releaseResources() override {}
@@ -98,6 +100,11 @@ class RmodProcessor : public juce::AudioProcessor, private juce::AudioProcessorP
   double sr_ = 48000.0;
   std::vector<float> scL_, scR_;  // side-chain copy for the envelope followers
   juce::MidiBuffer out_;
+
+  // Standalone only: a virtual MIDI port other apps can read (macOS / Linux: built in; Windows: if the
+  // virtualMIDI driver is installed). Everyone also gets JUCE's own MIDI output choice in Audio/MIDI Settings.
+  std::unique_ptr<juce::MidiOutput> virtualOut_;
+  std::unique_ptr<rmod::WinVirtualMidiPort> winVirtualOut_;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RmodProcessor)
 };
